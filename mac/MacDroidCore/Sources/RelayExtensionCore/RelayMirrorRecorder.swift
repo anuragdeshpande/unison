@@ -34,36 +34,52 @@ public final class RelayMirrorFrameCompositor: @unchecked Sendable {
         phoneBuffer: CVPixelBuffer,
         cameraBuffer: CVPixelBuffer?,
         layout: RelayMirrorCameraOverlayLayout,
+        tapIndicator: RelayMirrorTapIndicatorState? = nil,
         outputPool: CVPixelBufferPool?
     ) -> CVPixelBuffer? {
-        guard let cameraBuffer else { return phoneBuffer }
-
+        guard cameraBuffer != nil || tapIndicator != nil else { return phoneBuffer }
         let phoneW = CVPixelBufferGetWidth(phoneBuffer)
         let phoneH = CVPixelBufferGetHeight(phoneBuffer)
         guard phoneW > 0, phoneH > 0 else { return phoneBuffer }
+        let videoSize = CGSize(width: phoneW, height: phoneH)
+        var composited = CIImage(cvPixelBuffer: phoneBuffer)
 
+        if let tapIndicator, let dot = tapBadge(for: tapIndicator, videoSize: videoSize) {
+            composited = dot.composited(over: composited)
+        }
+        if let cameraBuffer, let badge = cameraBadge(for: cameraBuffer, layout: layout, videoSize: videoSize) {
+            composited = badge.composited(over: composited)
+        }
+        composited = composited.cropped(to: CGRect(origin: .zero, size: videoSize))
+        guard let targetBuffer = makeOutputPixelBuffer(width: phoneW, height: phoneH, pool: outputPool) else {
+            return nil
+        }
+        context.render(composited, to: targetBuffer, bounds: CGRect(origin: .zero, size: videoSize), colorSpace: CGColorSpaceCreateDeviceRGB())
+        return targetBuffer
+    }
+
+    private func cameraBadge(
+        for cameraBuffer: CVPixelBuffer,
+        layout: RelayMirrorCameraOverlayLayout,
+        videoSize: CGSize
+    ) -> CIImage? {
         let camW = CGFloat(CVPixelBufferGetWidth(cameraBuffer))
         let camH = CGFloat(CVPixelBufferGetHeight(cameraBuffer))
-        guard camW > 0, camH > 0 else { return phoneBuffer }
-
-        let videoSize = CGSize(width: phoneW, height: phoneH)
+        guard camW > 0, camH > 0 else { return nil }
         let ciRect = layout.coreImageRect(for: videoSize)
         let diameter = max(16, Int(ciRect.width.rounded()))
         let dFloat = CGFloat(diameter)
         let assets = overlayAssets(forDiameter: diameter)
-
         let side = min(camW, camH)
         let cropOriginX = (camW - side) * 0.5
         let cropOriginY = (camH - side) * 0.5
         let scale = dFloat / side
-
         let camCI = CIImage(cvPixelBuffer: cameraBuffer)
             .cropped(to: CGRect(x: cropOriginX, y: cropOriginY, width: side, height: side))
             .transformed(by: CGAffineTransform(translationX: -cropOriginX, y: -cropOriginY))
             .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             .transformed(by: CGAffineTransform(translationX: dFloat, y: 0).scaledBy(x: -1, y: 1))
             .cropped(to: CGRect(x: 0, y: 0, width: dFloat, height: dFloat))
-
         let maskedCam: CIImage
         if let filter = CIFilter(name: "CIBlendWithMask") {
             filter.setValue(camCI, forKey: kCIInputImageKey)
@@ -73,20 +89,8 @@ public final class RelayMirrorFrameCompositor: @unchecked Sendable {
         } else {
             maskedCam = camCI
         }
-
-        let badge = assets.ring
-            .composited(over: maskedCam)
+        return assets.ring.composited(over: maskedCam)
             .transformed(by: CGAffineTransform(translationX: ciRect.minX.rounded(), y: ciRect.minY.rounded()))
-
-        let phoneCI = CIImage(cvPixelBuffer: phoneBuffer)
-        let composited = badge.composited(over: phoneCI).cropped(to: CGRect(origin: .zero, size: videoSize))
-
-        guard let targetBuffer = makeOutputPixelBuffer(width: phoneW, height: phoneH, pool: outputPool) else {
-            return nil
-        }
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        context.render(composited, to: targetBuffer, bounds: CGRect(origin: .zero, size: videoSize), colorSpace: colorSpace)
-        return targetBuffer
     }
 
     private func overlayAssets(forDiameter diameter: Int) -> (mask: CIImage, ring: CIImage) {
@@ -94,55 +98,38 @@ public final class RelayMirrorFrameCompositor: @unchecked Sendable {
             return cached
         }
         let size = CGSize(width: diameter, height: diameter)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
-
-        let maskImage: CIImage = {
-            guard let ctx = CGContext(
-                data: nil, width: diameter, height: diameter, bitsPerComponent: 8, bytesPerRow: 0,
-                space: colorSpace, bitmapInfo: bitmapInfo
-            ) else {
-                return CIImage.white.cropped(to: CGRect(origin: .zero, size: size))
-            }
-            ctx.setAllowsAntialiasing(true)
-            ctx.setShouldAntialias(true)
-            ctx.clear(CGRect(origin: .zero, size: size))
+        let maskImage = renderCircleCIImage(diameter: diameter, fallback: CIImage.white.cropped(to: CGRect(origin: .zero, size: size))) { ctx, rect in
             ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-            ctx.fillEllipse(in: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5))
-            guard let cg = ctx.makeImage() else {
-                return CIImage.white.cropped(to: CGRect(origin: .zero, size: size))
-            }
-            return CIImage(cgImage: cg)
-        }()
-
-        let ringImage: CIImage = {
-            guard let ctx = CGContext(
-                data: nil, width: diameter, height: diameter, bitsPerComponent: 8, bytesPerRow: 0,
-                space: colorSpace, bitmapInfo: bitmapInfo
-            ) else {
-                return CIImage.clear.cropped(to: CGRect(origin: .zero, size: size))
-            }
-            ctx.setAllowsAntialiasing(true)
-            ctx.setShouldAntialias(true)
-            ctx.clear(CGRect(origin: .zero, size: size))
+            ctx.fillEllipse(in: rect.insetBy(dx: 0.5, dy: 0.5))
+        }
+        let ringImage = renderCircleCIImage(diameter: diameter, fallback: CIImage.clear.cropped(to: CGRect(origin: .zero, size: size))) { ctx, rect in
             let lineW = max(2.0, CGFloat(diameter) * 0.025)
             ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.92))
             ctx.setLineWidth(lineW)
-            ctx.strokeEllipse(in: CGRect(origin: .zero, size: size).insetBy(dx: lineW * 0.5 + 0.5, dy: lineW * 0.5 + 0.5))
-            guard let cg = ctx.makeImage() else {
-                return CIImage.clear.cropped(to: CGRect(origin: .zero, size: size))
-            }
-            return CIImage(cgImage: cg)
-        }()
-
+            ctx.strokeEllipse(in: rect.insetBy(dx: lineW * 0.5 + 0.5, dy: lineW * 0.5 + 0.5))
+        }
         let pair = (mask: maskImage, ring: ringImage)
         lock.withLock {
-            if cachedAssetsByDiameter.count >= 24 {
-                cachedAssetsByDiameter.removeAll(keepingCapacity: true)
-            }
+            if cachedAssetsByDiameter.count >= 24 { cachedAssetsByDiameter.removeAll(keepingCapacity: true) }
             cachedAssetsByDiameter[diameter] = pair
         }
         return pair
+    }
+
+    private func renderCircleCIImage(diameter: Int, fallback: CIImage, draw: (CGContext, CGRect) -> Void) -> CIImage {
+        let size = CGSize(width: diameter, height: diameter)
+        guard let ctx = CGContext(
+            data: nil, width: diameter, height: diameter, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return fallback
+        }
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+        let rect = CGRect(origin: .zero, size: size)
+        ctx.clear(rect)
+        draw(ctx, rect)
+        return ctx.makeImage().map { CIImage(cgImage: $0) } ?? fallback
     }
 
     private func makeOutputPixelBuffer(width: Int, height: Int, pool: CVPixelBufferPool?) -> CVPixelBuffer? {
@@ -168,10 +155,12 @@ public final class RelayMirrorFrameCompositor: @unchecked Sendable {
 /// Records the live phone mirror H.264 + 48 kHz PCM stream with an optional draggable Mac camera PiP overlay into an `.mp4` file.
 public final class RelayMirrorRecorder: @unchecked Sendable {
     public typealias CameraSnapshotProvider = @Sendable () -> (buffer: CVPixelBuffer, layout: RelayMirrorCameraOverlayLayout)?
+    public typealias TapIndicatorProvider = @Sendable () -> RelayMirrorTapIndicatorState?
 
     private let destinationFolder: URL
     private let stagingURL: URL
     private let cameraProvider: CameraSnapshotProvider
+    private let tapIndicatorProvider: TapIndicatorProvider
     private let compositor = RelayMirrorFrameCompositor()
     private let writerQueue = DispatchQueue(label: "com.archipelago.relay.mirror.recorder", qos: .userInitiated)
 
@@ -194,12 +183,14 @@ public final class RelayMirrorRecorder: @unchecked Sendable {
 
     public init(
         destinationFolder: URL,
-        cameraProvider: @escaping CameraSnapshotProvider = { nil }
+        cameraProvider: @escaping CameraSnapshotProvider = { nil },
+        tapIndicatorProvider: @escaping TapIndicatorProvider = { nil }
     ) {
         self.destinationFolder = destinationFolder
         self.stagingURL = FileManager.default.temporaryDirectory
             .appending(path: "relay-mirror-rec-\(UUID().uuidString.lowercased()).mp4")
         self.cameraProvider = cameraProvider
+        self.tapIndicatorProvider = tapIndicatorProvider
     }
 
     deinit {
@@ -408,6 +399,7 @@ public final class RelayMirrorRecorder: @unchecked Sendable {
             phoneBuffer: pixelBuffer,
             cameraBuffer: camSnap?.buffer,
             layout: camSnap?.layout ?? RelayMirrorCameraOverlayLayout(),
+            tapIndicator: tapIndicatorProvider(),
             outputPool: adaptor.pixelBufferPool
         ) else {
             return

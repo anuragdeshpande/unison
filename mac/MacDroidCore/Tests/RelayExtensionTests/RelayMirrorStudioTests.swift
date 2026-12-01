@@ -277,4 +277,49 @@ final class RelayMirrorStudioTests: XCTestCase {
         XCTAssertTrue(previewLayer.masksToBounds)
         XCTAssertNotNil(previewLayer.mask)
     }
+
+    func testMirroredClickTapIndicatorStateAndCompositedRecording() throws {
+        // 1. State box emits active indicator only when enabled and fades smoothly after release
+        let box = RelayMirrorTapStateBox()
+        box.pointerDown(atNormalized: CGPoint(x: 0.5, y: 0.5))
+        XCTAssertNil(box.currentIndicator(now: 100.0), "Disabled Show Taps must emit nil")
+
+        box.setEnabled(true)
+        box.pointerDown(atNormalized: CGPoint(x: 0.30, y: 0.70))
+        let pressed = try XCTUnwrap(box.currentIndicator(now: 100.0))
+        XCTAssertEqual(pressed.alpha, 1.0, accuracy: 0.001)
+        XCTAssertEqual(pressed.scale, 1.0, accuracy: 0.001)
+
+        box.pointerUp(atUptime: 100.0)
+        let fading = try XCTUnwrap(box.currentIndicator(now: 100.11))
+        XCTAssertGreaterThan(fading.alpha, 0.3)
+        XCTAssertLessThan(fading.alpha, 0.7)
+        XCTAssertGreaterThan(fading.scale, 1.1)
+        XCTAssertNil(box.currentIndicator(now: 100.30), "Expired fade must stop emitting indicator")
+
+        // 2. Compositor burns bright white tap dot at CoreImage Y-flipped normalized coordinate
+        let darkPhone = try makeSolidBGRABuffer(width: 360, height: 640, r: 10, g: 12, b: 18)
+        let compositor = RelayMirrorFrameCompositor()
+
+        let untouched = try XCTUnwrap(compositor.composite(
+            phoneBuffer: darkPhone, cameraBuffer: nil, layout: RelayMirrorCameraOverlayLayout(), tapIndicator: nil, outputPool: nil
+        ))
+        XCTAssertTrue(untouched === darkPhone, "Zero-copy fast path expected when both camera and tap are inactive")
+
+        let composited = try XCTUnwrap(compositor.composite(
+            phoneBuffer: darkPhone,
+            cameraBuffer: nil,
+            layout: RelayMirrorCameraOverlayLayout(),
+            tapIndicator: RelayMirrorTapIndicatorState(normalizedX: 0.25, normalizedY: 0.25, alpha: 1.0, scale: 1.0),
+            outputPool: nil
+        ))
+        let ciImage = CIImage(cvPixelBuffer: composited)
+        let context = CIContext()
+        let cg = try XCTUnwrap(context.createCGImage(ciImage, from: ciImage.extent))
+        let rep = NSBitmapImageRep(cgImage: cg)
+        let tapPixel = try XCTUnwrap(rep.colorAt(x: Int(360 * 0.25), y: Int(640 * 0.25))?.usingColorSpace(.deviceRGB))
+        let cornerPixel = try XCTUnwrap(rep.colorAt(x: 340, y: 620)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(tapPixel.redComponent, 0.45, "Expected bright tap indicator over dark phone frame")
+        XCTAssertLessThan(cornerPixel.redComponent, 0.15, "Unclicked corner must remain dark")
+    }
 }

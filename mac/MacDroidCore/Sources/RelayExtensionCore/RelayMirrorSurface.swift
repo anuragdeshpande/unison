@@ -122,6 +122,30 @@ public enum RelayMirrorWindowSizing {
         }
         return CGSize(width: contentW.rounded(), height: (contentH + chromeHeight).rounded())
     }
+
+    @MainActor
+    static func makeMirrorWindow(displayName: String, model: String, platform: DevicePlatform, aspect: CGSize, policy: DevicePolicy) -> NSWindow {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screenFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let screenID = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
+        let winSize = physicalWindowSize(
+            model: model, platform: platform, aspect: aspect,
+            screenFrame: screenFrame, screenPhysicalSizeMm: CGDisplayScreenSize(screenID)
+        )
+        let win = NSWindow(
+            contentRect: NSRect(origin: .zero, size: winSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = displayName
+        win.titlebarAppearsTransparent = true
+        win.isMovableByWindowBackground = true
+        win.backgroundColor = NSColor(white: 0.06, alpha: 1.0)
+        win.level = policy.mirrorKeepOnTop ? .floating : .normal
+        win.isReleasedWhenClosed = false
+        return win
+    }
 }
 
 /// Live AppKit desktop launcher wiring floating 1:1 mirror windows and native `NSOpenPanel` pickers into `RelayExtension`.

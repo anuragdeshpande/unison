@@ -166,9 +166,18 @@ final class RelayMirrorCanvasView: NSView {
     let displayLayer: AVSampleBufferDisplayLayer
     var pictureSize: CGSize = .zero
     var controlEnabled = false
+    var showTapsEnabled = false {
+        didSet {
+            if !showTapsEnabled {
+                tapIndicatorLayer.hideImmediately()
+            }
+        }
+    }
     var onInput: (MirrorInputCommand) -> Void = { _ in }
+    var onTapIndicatorEvent: ((PointerAction, CGPoint) -> Void)?
     var onLayoutBoundsChange: (() -> Void)?
     var onMagnify: ((CGFloat) -> Void)?
+    private let tapIndicatorLayer = RelayMirrorTapIndicatorLayer()
     private var throttle = MoveThrottle()
     private var isDragging = false
 
@@ -181,6 +190,7 @@ final class RelayMirrorCanvasView: NSView {
         displayLayer.frame = bounds
         displayLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         layer?.addSublayer(displayLayer)
+        layer?.addSublayer(tapIndicatorLayer.layer)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -238,12 +248,17 @@ final class RelayMirrorCanvasView: NSView {
     }
 
     private func sendPointer(_ action: PointerAction, _ event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let activePictureSize = pictureSize.width > 0 ? pictureSize : bounds.size
+        if showTapsEnabled {
+            updateTapIndicator(action: action, point: pt, activePictureSize: activePictureSize)
+        }
+
         guard controlEnabled else { return }
         let ms = Int64(event.timestamp * 1000)
         if action == .move {
             guard isDragging, throttle.allows(atMillis: ms) else { return }
         }
-        let pt = convert(event.locationInWindow, from: nil)
         guard let cmd = RelayMirrorInputBridge.pointerCommand(at: pt, viewSize: bounds.size, pictureSize: pictureSize, action: action, timestampMs: ms) else {
             if isDragging && action != .down {
                 isDragging = false
@@ -254,5 +269,22 @@ final class RelayMirrorCanvasView: NSView {
         if action == .down { isDragging = true }
         if action == .up || action == .cancel { isDragging = false }
         onInput(cmd)
+    }
+
+    private func updateTapIndicator(action: PointerAction, point: CGPoint, activePictureSize: CGSize) {
+        let picRect = InputMapper.pictureRect(in: bounds.size, picture: activePictureSize)
+        switch action {
+        case .down, .move:
+            if let frac = InputMapper.fraction(of: point, in: bounds.size, picture: activePictureSize) {
+                tapIndicatorLayer.show(at: frac, in: picRect)
+                onTapIndicatorEvent?(action, frac)
+            } else {
+                tapIndicatorLayer.releaseAndFade()
+                onTapIndicatorEvent?(.up, .zero)
+            }
+        case .up, .cancel:
+            tapIndicatorLayer.releaseAndFade()
+            onTapIndicatorEvent?(action, .zero)
+        }
     }
 }

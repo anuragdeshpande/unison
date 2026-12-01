@@ -23,6 +23,7 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         let cameraCapture = RelayMirrorCameraCapture()
         let cameraOverlayView = RelayMirrorCameraOverlayView(frame: .zero)
         let cameraBox: RelayMirrorRecordingCameraBox
+        let tapStateBox = RelayMirrorTapStateBox()
 
         var isMuted: Bool
         var isRecording = false
@@ -92,50 +93,31 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                 }
             )
             barRef = self.studioBar
-
-            let screen = NSScreen.main ?? NSScreen.screens.first
-            let screenFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-            let screenID = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
-            let mmSize = CGDisplayScreenSize(screenID)
-            let winSize = RelayMirrorWindowSizing.physicalWindowSize(
-                model: modelName,
-                platform: platform,
-                aspect: aspect,
-                screenFrame: screenFrame,
-                screenPhysicalSizeMm: mmSize
-            )
-
-            self.window = NSWindow(
-                contentRect: NSRect(origin: .zero, size: winSize),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                backing: .buffered,
-                defer: false
+            self.window = RelayMirrorWindowSizing.makeMirrorWindow(
+                displayName: displayName, model: modelName, platform: platform, aspect: aspect, policy: policy
             )
             super.init()
             weakSelf = self
-
-            window.title = displayName
-            window.titlebarAppearsTransparent = true
-            window.isMovableByWindowBackground = true
-            window.backgroundColor = NSColor(white: 0.06, alpha: 1.0)
-            window.level = policy.mirrorKeepOnTop ? .floating : .normal
-            window.isReleasedWhenClosed = false
             window.delegate = self
 
             canvas.onInput = onCommand
-            setupContent(winSize: winSize)
+            canvas.onTapIndicatorEvent = { [tapStateBox] action, point in
+                switch action {
+                case .down: tapStateBox.pointerDown(atNormalized: point)
+                case .move: tapStateBox.pointerMoved(toNormalized: point)
+                case .up, .cancel: tapStateBox.pointerUp()
+                }
+            }
+            setupContent(winSize: window.frame.size)
             window.center()
 
             if platform == .android {
-                studioBar.setShowTapsActive(isShowTapsOn)
+                syncShowTapsUI(isShowTapsOn)
                 Task { [weak self] in
                     let applied = await self?.showTapsCoordinator?.beginSession(desiredEnabled: policy.mirrorShowTaps) ?? false
                     await MainActor.run {
-                        guard let self else { return }
-                        if policy.mirrorShowTaps {
-                            self.isShowTapsOn = applied
-                            self.studioBar.setShowTapsActive(applied)
-                        }
+                        guard let self, policy.mirrorShowTaps else { return }
+                        self.syncShowTapsUI(applied)
                     }
                 }
             }
@@ -218,7 +200,8 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             }
             let recorder = RelayMirrorRecorder(
                 destinationFolder: destinationFolder,
-                cameraProvider: { [cameraBox] in cameraBox.snapshot() }
+                cameraProvider: { [cameraBox] in cameraBox.snapshot() },
+                tapIndicatorProvider: { [tapStateBox] in tapStateBox.currentIndicator() }
             )
             activeRecorder = recorder
             isRecording = true
@@ -270,14 +253,19 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             }
         }
 
+        private func deactivateCameraOverlay() {
+            guard isCameraOverlayOn else { return }
+            isCameraOverlayOn = false
+            cameraBox.setEnabled(false)
+            cameraOverlayView.isHidden = true
+            cameraOverlayView.attachPreviewLayer(nil)
+            cameraCapture.stop()
+            studioBar.setCameraActive(false)
+        }
+
         private func toggleCameraOverlay() {
             if isCameraOverlayOn {
-                isCameraOverlayOn = false
-                cameraBox.setEnabled(false)
-                cameraOverlayView.isHidden = true
-                cameraOverlayView.attachPreviewLayer(nil)
-                cameraCapture.stop()
-                studioBar.setCameraActive(false)
+                deactivateCameraOverlay()
                 return
             }
 
@@ -301,6 +289,13 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             }
         }
 
+        private func syncShowTapsUI(_ active: Bool) {
+            isShowTapsOn = active
+            canvas.showTapsEnabled = active
+            tapStateBox.setEnabled(active)
+            studioBar.setShowTapsActive(active)
+        }
+
         private func toggleShowTaps() {
             guard platform == .android, let coordinator = showTapsCoordinator else { return }
             let target = !isShowTapsOn
@@ -309,9 +304,8 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                 await MainActor.run {
                     guard let self else { return }
                     if applied {
-                        self.isShowTapsOn = target
-                        self.studioBar.setShowTapsActive(target)
-                        self.toastBanner.show(target ? "Show taps enabled on phone" : "Show taps disabled", duration: 1.8)
+                        self.syncShowTapsUI(target)
+                        self.toastBanner.show(target ? "Show taps enabled" : "Show taps disabled", duration: 1.8)
                     } else {
                         self.toastBanner.show("Connect ADB / Wireless Debugging to toggle Show taps", duration: 3.0)
                     }
@@ -321,14 +315,8 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
 
         func cleanupStudioResources() {
             stopActiveRecording(announce: false)
-            if isCameraOverlayOn {
-                isCameraOverlayOn = false
-                cameraBox.setEnabled(false)
-                cameraOverlayView.isHidden = true
-                cameraOverlayView.attachPreviewLayer(nil)
-                cameraCapture.stop()
-                studioBar.setCameraActive(false)
-            }
+            syncShowTapsUI(false)
+            deactivateCameraOverlay()
             if let coordinator = showTapsCoordinator {
                 Task { await coordinator.endSession() }
             }
