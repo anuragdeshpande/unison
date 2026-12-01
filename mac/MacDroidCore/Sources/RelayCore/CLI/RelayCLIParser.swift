@@ -15,6 +15,10 @@ public enum RelayCLIOperation: Equatable, Sendable {
     case help
     case daemon(port: Int, controlPort: Int, stateDir: URL, advertiseBonjour: Bool)
     case eventsRecent(stateDir: URL, json: Bool)
+    case finderInstall(binaryPath: String?, servicesDir: URL?, stateDir: URL?, json: Bool)
+    case finderUninstall(servicesDir: URL?, json: Bool)
+    case finderStatus(servicesDir: URL?, json: Bool)
+    case finderSend(target: DeviceTarget, paths: [String], stateDir: URL, json: Bool)
     case command(command: RelayCommand, stateDir: URL, json: Bool)
 }
 
@@ -48,6 +52,7 @@ public enum RelayCLIParser {
       extras
       mirror state <deviceId> | start <deviceId> [--max-size 1920] [--fps 60] [--no-audio] | stop <deviceId> | key <deviceId> <key> | text <deviceId> <text> | keyframe <deviceId>
       photos albums <deviceId> | query <deviceId> [--album all] [--kind all|photos|videos] | more <deviceId> | thumbs <deviceId> <ids...> | fetch <deviceId> <photoId> [--cache]
+      finder install [--binary <path>] [--services-dir <dir>] | uninstall [--services-dir <dir>] | status [--services-dir <dir>] | send <path...>
       events
       daemon [--port 0] [--control-port 0] [--no-bonjour]
     """
@@ -125,6 +130,9 @@ public enum RelayCLIParser {
             return .command(command: try parseMirror(rest), stateDir: stateDir, json: json)
         case "photos":
             return .command(command: try parsePhotos(rest), stateDir: stateDir, json: json)
+        case "finder":
+            let explicitStateDir = rawArguments.contains("--state-dir") ? stateDir : nil
+            return try parseFinder(rest, target: target, stateDir: stateDir, explicitStateDir: explicitStateDir, json: json)
         default:
             throw RelayCLIError.invalidArguments("Unknown command '\(root)'. Run `relay --help`.")
         }
@@ -305,89 +313,5 @@ public enum RelayCLIParser {
             throw RelayCLIError.invalidArguments("Usage: relay link open <url>")
         }
         return .openLink(target: target, url: args[1])
-    }
-
-    private static func parseMirror(_ args: [String]) throws -> RelayCommand {
-        switch args.first {
-        case "state":
-            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay mirror state <deviceId>") }
-            return .getMirrorState(deviceId: args[1])
-        case "start":
-            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay mirror start <deviceId>") }
-            var maxSize = MirrorOptions.sharp
-            var fps = 60
-            var audio = true
-            var i = 2
-            while i < args.count {
-                switch args[i] {
-                case "--max-size":
-                    guard i + 1 < args.count, let v = Int(args[i + 1]) else { throw RelayCLIError.invalidArguments("Invalid --max-size") }
-                    maxSize = v; i += 2
-                case "--fps":
-                    guard i + 1 < args.count, let v = Int(args[i + 1]) else { throw RelayCLIError.invalidArguments("Invalid --fps") }
-                    fps = v; i += 2
-                case "--no-audio":
-                    audio = false; i += 1
-                default:
-                    throw RelayCLIError.invalidArguments("Unknown mirror start flag '\(args[i])'")
-                }
-            }
-            return .startMirror(deviceId: args[1], maxSize: maxSize, fps: fps, audio: audio)
-        case "stop":
-            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay mirror stop <deviceId>") }
-            return .stopMirror(deviceId: args[1])
-        case "key":
-            guard args.count >= 3, let key = InputKeyName(rawValue: args[2]) else {
-                throw RelayCLIError.invalidArguments("Usage: relay mirror key <deviceId> <back|home|recents|volumeUp|volumeDown|power|backspace>")
-            }
-            return .sendMirrorInput(deviceId: args[1], input: .key(key))
-        case "text":
-            guard args.count >= 3 else { throw RelayCLIError.invalidArguments("Usage: relay mirror text <deviceId> <text>") }
-            return .sendMirrorInput(deviceId: args[1], input: .text(args.dropFirst(2).joined(separator: " ")))
-        case "keyframe":
-            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay mirror keyframe <deviceId>") }
-            return .sendMirrorInput(deviceId: args[1], input: .requestKeyframe)
-        default:
-            throw RelayCLIError.invalidArguments("Unknown mirror subcommand '\(args.first ?? "")'")
-        }
-    }
-
-    private static func parsePhotos(_ args: [String]) throws -> RelayCommand {
-        switch args.first {
-        case "albums":
-            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay photos albums <deviceId>") }
-            return .listPhotoAlbums(deviceId: args[1])
-        case "query":
-            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay photos query <deviceId>") }
-            var albumId = "all"
-            var kind: PhotoKindFilter = .all
-            var i = 2
-            while i < args.count {
-                switch args[i] {
-                case "--album":
-                    guard i + 1 < args.count else { throw RelayCLIError.invalidArguments("Missing --album value") }
-                    albumId = args[i + 1]; i += 2
-                case "--kind":
-                    guard i + 1 < args.count, let parsed = PhotoKindFilter(rawValue: args[i + 1]) else {
-                        throw RelayCLIError.invalidArguments("Invalid --kind (all|photos|videos)")
-                    }
-                    kind = parsed; i += 2
-                default:
-                    throw RelayCLIError.invalidArguments("Unknown photos query flag '\(args[i])'")
-                }
-            }
-            return .queryPhotos(deviceId: args[1], albumId: albumId, kind: kind)
-        case "more":
-            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay photos more <deviceId>") }
-            return .loadMorePhotos(deviceId: args[1])
-        case "thumbs":
-            guard args.count >= 3 else { throw RelayCLIError.invalidArguments("Usage: relay photos thumbs <deviceId> <id...>") }
-            return .requestPhotoThumbnails(deviceId: args[1], ids: Array(args.dropFirst(2)))
-        case "fetch":
-            guard args.count >= 3 else { throw RelayCLIError.invalidArguments("Usage: relay photos fetch <deviceId> <photoId> [--cache]") }
-            return .fetchPhoto(deviceId: args[1], photoId: args[2], toCache: args.contains("--cache"))
-        default:
-            throw RelayCLIError.invalidArguments("Unknown photos subcommand '\(args.first ?? "")'")
-        }
     }
 }

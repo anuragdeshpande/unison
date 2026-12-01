@@ -4,6 +4,14 @@ Newest first. Every change to the repo adds an entry here (see "Keep the handoff
 
 Format: `## YYYY-MM-DD — title`, then what changed, why, the branch or commits, and how it was verified.
 
+## 2026-11-30 — Relay: Finder Quick Action Integration & Multi-Phone Send (#211) (main)
+- **What:**
+  - Added `RelayFinderService` (`RelayFinderSelection`, `RelayFinderSendResult`, `RelayFinderQuickActionInstaller`) in `RelayCore/Finder/` expanding single/multi-file and folder Finder selections recursively, skipping `.DS_Store` and `._*` sidecars, deduplicating canonical paths, disambiguating filename collisions, computing SHA-256 digests, and generating macOS Automator Quick Action bundles (`Send to Phone with Relay.workflow`).
+  - Added `relay finder install | uninstall | status | send` CLI subcommands (`RelayCLIParser`, `RelayCLIParser+Subcommands`, `RelayCLI`) and SDUI Settings toggle `relay.files.finder_quick_action` in `RelaySettingsPaneBuilder+Sections` / `RelayExtensionController`.
+  - Added `RelayFinderIntegrationTests` validating Quick Action bundle generation/removal, folder flattening/collision handling, and end-to-end multi-phone mTLS 1.3 file delivery with byte-for-byte SHA-256 verification.
+- **Why:** Let users right-click files or folders in macOS Finder and send them directly to one or all paired phones (`anuragdeshpande/archipelago-universal#211`).
+- **Verified:** `swift test --package-path mac/MacDroidCore` (**377/377** `MacDroidCoreTests`, **11/11** `RelayCoreTests`, **6/6** `RelayExtensionTests` passed with 0 warnings) and **10/10** `SurfaceCoreTests` + Rust CLI/SDK checks in `archipelago-universal`.
+
 ## 2026-11-30 — Relay: 3-State Dock Widgets, Auxiliary Mirror Surface & Polish (#208) (main)
 - **What:**
   - Added `RelayDockWidgetBuilder` & `RelayDockWidgetBridge` emitting Archipelago `set_dock_widget` / `clear_dock_widget` specs across `default_square` (status/battery badge), `hover_expanded` (active phone + Mirror/Ring/Send actions), and `vertical_expanded` (multi-device switcher, Mirror/Ring/Send/Photos actions, live Phone Media controls, Quick Clipboard form, Quick Dialer form).

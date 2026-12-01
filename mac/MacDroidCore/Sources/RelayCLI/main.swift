@@ -22,6 +22,59 @@ enum RelayCLI {
                         print("[\(event.deviceName)] \(event.kind) \(event.detail)")
                     }
                 }
+            case .finderInstall(let binaryPath, let servicesDir, let stateDirOverride, let json):
+                let dir = servicesDir ?? RelayFinderQuickActionInstaller.defaultServicesDirectory()
+                let resolvedBinary = binaryPath ?? ProcessInfo.processInfo.arguments.first ?? "relay"
+                let wfURL = try RelayFinderQuickActionInstaller.install(
+                    relayBinaryPath: resolvedBinary,
+                    servicesDirectory: dir,
+                    stateDirectory: stateDirOverride
+                )
+                if json {
+                    try printJSON(["installed": "true", "path": wfURL.path(percentEncoded: false)])
+                } else {
+                    print("Installed Finder Quick Action at \(wfURL.path(percentEncoded: false))")
+                }
+            case .finderUninstall(let servicesDir, let json):
+                let dir = servicesDir ?? RelayFinderQuickActionInstaller.defaultServicesDirectory()
+                try RelayFinderQuickActionInstaller.uninstall(servicesDirectory: dir)
+                if json {
+                    try printJSON(["installed": "false"])
+                } else {
+                    print("Removed Finder Quick Action")
+                }
+            case .finderStatus(let servicesDir, let json):
+                let dir = servicesDir ?? RelayFinderQuickActionInstaller.defaultServicesDirectory()
+                let installed = RelayFinderQuickActionInstaller.isInstalled(in: dir)
+                let wfPath = RelayFinderQuickActionInstaller.workflowURL(in: dir).path(percentEncoded: false)
+                if json {
+                    try printJSON(["installed": installed ? "true" : "false", "path": wfPath])
+                } else {
+                    print(installed ? "Installed: \(wfPath)" : "Not installed (\(wfPath))")
+                }
+            case .finderSend(let target, let paths, let stateDir, let json):
+                let report = try RelayFinderSelection.prepare(paths: paths)
+                let client = try RelayControlClient.fromStateDirectory(stateDir)
+                let response = try await client.execute(.sendFiles(target: target, paths: report.files.map(\.path)))
+                guard response.ok else {
+                    fputs("Error: \(response.error ?? "Command failed")\n", stderr)
+                    Foundation.exit(1)
+                }
+                var queued: [String: [String]] = [:]
+                if case .queuedTransfers(let dict) = response.result {
+                    queued = dict
+                }
+                let result = RelayFinderSendResult(
+                    fileCount: report.files.count,
+                    totalBytes: report.totalBytes,
+                    queuedByDevice: queued,
+                    skippedPaths: report.skippedPaths
+                )
+                if json {
+                    try printJSON(result)
+                } else {
+                    print("Queued \(result.fileCount) file(s) (\(result.totalBytes) bytes) across \(result.queuedByDevice.count) phone(s).")
+                }
             case .command(let command, let stateDir, let json):
                 let client = try RelayControlClient.fromStateDirectory(stateDir)
                 let response = try await client.execute(command)

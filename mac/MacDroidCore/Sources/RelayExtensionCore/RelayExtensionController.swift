@@ -15,6 +15,8 @@ public actor RelayExtensionController {
     let openFileURL: @Sendable (URL) -> Void
     let revealFileURL: @Sendable (URL) -> Void
     let auxiliaryLauncher: any RelayAuxiliarySurfaceLauncher
+    let finderServicesDirectory: URL
+    let relayBinaryPath: String
 
     private var controlServer: RelayControlServer?
     private var networkEnabled: Bool
@@ -50,7 +52,9 @@ public actor RelayExtensionController {
             guard ProcessInfo.processInfo.environment["RELAY_DISABLE_WORKSPACE"] != "1" else { return }
             NSWorkspace.shared.activateFileViewerSelecting([url])
         },
-        auxiliaryLauncher: any RelayAuxiliarySurfaceLauncher = NoopRelayAuxiliarySurfaceLauncher()
+        auxiliaryLauncher: any RelayAuxiliarySurfaceLauncher = NoopRelayAuxiliarySurfaceLauncher(),
+        finderServicesDirectory: URL = RelayFinderQuickActionInstaller.defaultServicesDirectory(),
+        relayBinaryPath: String = "/usr/local/bin/relay"
     ) {
         self.engine = engine
         self.stateRoot = stateRoot
@@ -62,6 +66,8 @@ public actor RelayExtensionController {
         self.openFileURL = openFileURL
         self.revealFileURL = revealFileURL
         self.auxiliaryLauncher = auxiliaryLauncher
+        self.finderServicesDirectory = finderServicesDirectory
+        self.relayBinaryPath = relayBinaryPath
     }
 
     public func start() async throws {
@@ -128,6 +134,7 @@ public actor RelayExtensionController {
             activePolicy: activePolicy,
             mutedApps: mutedApps,
             clipboardItemCount: clipboardCount,
+            finderQuickActionInstalled: RelayFinderQuickActionInstaller.isInstalled(in: finderServicesDirectory),
             permissionWarning: permissionWarning,
             statusNotice: statusNotice
         )

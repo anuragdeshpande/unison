@@ -60,6 +60,14 @@ extension RelaySettingsPaneBuilder {
                     "is_on": policy.askEachTime,
                     "action_id": "relay.files.ask_each_time",
                 ],
+                [
+                    "type": "toggle",
+                    "id": "relay_files_finder_action",
+                    "label": "Finder Quick Action (Send to Phone)",
+                    "subtitle": "Install 'Send to Phone with Relay' into Finder's Quick Actions menu",
+                    "is_on": snapshot.finderQuickActionInstalled,
+                    "action_id": "relay.files.finder_quick_action",
+                ],
             ],
         ]
     }

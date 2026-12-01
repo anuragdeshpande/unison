@@ -45,6 +45,7 @@ let package = Package(
             name: "RelayCore",
             dependencies: [
                 "MacDroidCore",
+                .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "Hummingbird", package: "hummingbird"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
                 .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),

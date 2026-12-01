@@ -71,6 +71,7 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
     public let activePolicy: DevicePolicy
     public let mutedApps: [PhoneApp]
     public let clipboardItemCount: Int
+    public let finderQuickActionInstalled: Bool
     public let permissionWarning: String?
     public let statusNotice: String?
 
@@ -82,6 +83,7 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
         activePolicy: DevicePolicy,
         mutedApps: [PhoneApp],
         clipboardItemCount: Int,
+        finderQuickActionInstalled: Bool = false,
         permissionWarning: String? = nil,
         statusNotice: String? = nil
     ) {
@@ -92,6 +94,7 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
         self.activePolicy = activePolicy
         self.mutedApps = mutedApps
         self.clipboardItemCount = clipboardItemCount
+        self.finderQuickActionInstalled = finderQuickActionInstalled
         self.permissionWarning = permissionWarning
         self.statusNotice = statusNotice
     }

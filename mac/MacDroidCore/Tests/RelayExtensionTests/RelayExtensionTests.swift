@@ -211,4 +211,45 @@ final class RelayExtensionTests: XCTestCase {
 
         await controller.stop()
     }
+
+    func testFinderQuickActionSDUIToggleInstallsIntoIsolatedServicesDir() async throws {
+        let stateRoot = try makeTempDir()
+        let servicesDir = try makeTempDir()
+        let identity = try Identity.generate(commonName: "Finder SDUI Test")
+        let engine = RelayEngine(
+            store: InMemoryDeviceStore(),
+            macName: "Finder SDUI Test",
+            appVersion: "0.1.0",
+            stateRoot: stateRoot,
+            hostFingerprint: identity.fingerprint
+        )
+        let capture = makeFrameCapture()
+        let controller = RelayExtensionController(
+            engine: engine,
+            stateRoot: stateRoot,
+            writer: capture.writer,
+            networkEnabled: false,
+            startControlServer: false,
+            copyToPasteboard: { _ in },
+            finderServicesDirectory: servicesDir,
+            relayBinaryPath: "/usr/local/bin/relay"
+        )
+
+        try await controller.start()
+        _ = try capture.popAll()
+
+        let enableData = try JSONSerialization.data(withJSONObject: [
+            "name": "value_changed", "control_id": "relay_files_finder_action", "action_id": "relay.files.finder_quick_action", "value": true,
+        ])
+        try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "value_changed", payloadData: enableData))
+        XCTAssertTrue(RelayFinderQuickActionInstaller.isInstalled(in: servicesDir))
+
+        let disableData = try JSONSerialization.data(withJSONObject: [
+            "name": "value_changed", "control_id": "relay_files_finder_action", "action_id": "relay.files.finder_quick_action", "value": false,
+        ])
+        try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "value_changed", payloadData: disableData))
+        XCTAssertFalse(RelayFinderQuickActionInstaller.isInstalled(in: servicesDir))
+
+        await controller.stop()
+    }
 }

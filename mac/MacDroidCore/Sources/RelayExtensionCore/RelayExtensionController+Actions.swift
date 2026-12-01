@@ -134,6 +134,22 @@ extension RelayExtensionController {
             return
         }
 
+        if actionId == "relay.files.finder_quick_action" {
+            let enable = boolValue(value) ?? false
+            if enable {
+                _ = try? RelayFinderQuickActionInstaller.install(
+                    relayBinaryPath: relayBinaryPath,
+                    servicesDirectory: finderServicesDirectory,
+                    stateDirectory: stateRoot
+                )
+                statusNotice = "Finder Quick Action installed."
+            } else {
+                try? RelayFinderQuickActionInstaller.uninstall(servicesDirectory: finderServicesDirectory)
+                statusNotice = "Finder Quick Action removed."
+            }
+            return
+        }
+
         if actionId.hasPrefix("relay.device.rename.") {
             let deviceId = String(actionId.dropFirst("relay.device.rename.".count))
             let newName = stringValue(value)?.trimmingCharacters(in: .whitespacesAndNewlines)
