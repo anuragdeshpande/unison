@@ -3,6 +3,11 @@ import Foundation
 public struct PairingWindow: Equatable, Sendable {
     public let code: String
     public let expiresAt: Date
+
+    public init(code: String, expiresAt: Date) {
+        self.code = code
+        self.expiresAt = expiresAt
+    }
 }
 
 public enum PairingError: Error, Equatable {

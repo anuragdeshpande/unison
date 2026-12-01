@@ -21,7 +21,7 @@ extension MacDroidServer {
         }
     }
 
-    private static func receiveUpload(_ request: Request, context: MacDroidRequestContext, transfers: TransferManager) async throws -> Response {
+    static func receiveUpload(_ request: Request, context: MacDroidRequestContext, transfers: TransferManager) async throws -> Response {
         let id = try context.parameters.require("id")
         var start: Int64 = 0
         var total: Int64?
@@ -67,7 +67,7 @@ extension MacDroidServer {
         return Response(status: .ok, headers: [uploadOffsetField: String(await upload.writer.size)])
     }
 
-    private static func serveDownload(_ request: Request, context: MacDroidRequestContext, transfers: TransferManager) async throws -> Response {
+    static func serveDownload(_ request: Request, context: MacDroidRequestContext, transfers: TransferManager) async throws -> Response {
         let id = try context.parameters.require("id")
         var start: Int64 = 0
         if let header = request.headers[.range] {

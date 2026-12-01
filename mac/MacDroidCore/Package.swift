@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "MacDroidCore", targets: ["MacDroidCore"]),
+        .library(name: "RelayCore", targets: ["RelayCore"]),
         .executable(name: "macdroid-devserver", targets: ["MacDroidDevServer"]),
     ],
     dependencies: [
@@ -37,10 +38,27 @@ let package = Package(
                 .product(name: "Tracing", package: "swift-distributed-tracing"),
             ]
         ),
+        .target(
+            name: "RelayCore",
+            dependencies: [
+                "MacDroidCore",
+                .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
+            ]
+        ),
         .executableTarget(name: "MacDroidDevServer", dependencies: ["MacDroidCore"]),
         .testTarget(
             name: "MacDroidCoreTests",
             dependencies: [
+                "MacDroidCore",
+                .product(name: "HummingbirdTesting", package: "hummingbird"),
+                .product(name: "WSClient", package: "swift-websocket"),
+                .product(name: "HTTPTypes", package: "swift-http-types"),
+            ]
+        ),
+        .testTarget(
+            name: "RelayCoreTests",
+            dependencies: [
+                "RelayCore",
                 "MacDroidCore",
                 .product(name: "HummingbirdTesting", package: "hummingbird"),
                 .product(name: "WSClient", package: "swift-websocket"),

@@ -1,4 +1,21 @@
-# Unison
+# Relay (Archipelago Fork of Unison)
+
+## Archipelago Fork Ground Rules (Relay)
+
+- **Git remotes**:
+  - `origin`: `https://github.com/anuragdeshpande/unison.git` — our GitHub fork (active development target). Never force-push `main` without explicit confirmation.
+  - `upstream`: `https://github.com/Venu005/unison.git` — original MIT-licensed repository by `Venu005` (`Copyright (c) 2026 Venu005`). Treat `upstream` as a read-only reference and sync source; never push to `upstream`.
+- **License & Attribution**:
+  - Derivative work and all new code in **Relay** (`archipelago-ext-relay`) are licensed under **GNU AGPL-3.0-or-later** (`AGPL-3.0-or-later`), requiring anyone distributing or hosting modified versions to publish their corresponding source code under AGPL-3.0.
+  - Preserve the upstream MIT `Copyright (c) 2026 Venu005` notice and license text in `NOTICE` / `THIRD_PARTY_LICENSES.md` and keep upstream attribution headers intact.
+  - Credit `https://github.com/Venu005/unison` prominently in `README.md`, Archipelago's `attributions.md`, and Relay's in-app Settings Credits card (positioned directly above the Uninstall section).
+- **Product Direction & Architecture**:
+  - Ground-up 3-layer modular multi-device architecture supporting multiple simultaneous **Android** and future **iOS** devices:
+    - **Layer 1 — Exposed Extension Boundary**: Archipelago `SurfaceSDK` (SDUI v2 Settings, Live System Events, 3-State Dock Widgets, thin auxiliary windows), standalone `relay` CLI (`--device`, `--all`), Local Control API, Finder integration, and Raycast extension.
+    - **Layer 2 — Device Entity & Orchestration Core**: Platform-agnostic `DeviceRegistry` + isolated per-phone `DeviceEntity` actors with independent transfer, notification, call, clipboard, photo, mirror, and media modules.
+    - **Layer 3 — Pluggable Transport Adapters**: `MobileTransportAdapter` port starting with multi-session `UnisonLanMtlsAdapter` keyed by pinned client certificate fingerprint (retaining v1 Android compatibility), extensible to future iOS and USB adapters.
+  - Full automated unit, contract, cross-platform, and CLI E2E test coverage is mandatory for every milestone.
+  - The Android app (`android/`) will be split into its own standalone AGPL-3.0 repository (`archipelago-relay-android`), alongside a future iOS companion (`archipelago-relay-ios`).
 
 **Naming:** the product is called **Unison** (renamed from MacDroid on 2026-10-21). Code, folders, the Xcode target/scheme, bundle id `dev.macdroid.mac`, Android package `dev.macdroid.*`, the keychain items, the Bonjour type `_macdroid._tcp` and the `X-MacDroid-Session` header keep the old name on purpose: changing them would break existing pairings. Anything a user sees says Unison.
 

@@ -2,7 +2,7 @@ import NIOConcurrencyHelpers
 
 /// Fans values out to any number of `AsyncStream` subscribers.
 /// With `replayLatest`, a new subscriber first receives the most recent value (or `initial`).
-final class Broadcast<Element: Sendable>: Sendable {
+public final class Broadcast<Element: Sendable>: Sendable {
     private struct State {
         var latest: Element?
         var continuations: [UInt64: AsyncStream<Element>.Continuation] = [:]
@@ -13,14 +13,14 @@ final class Broadcast<Element: Sendable>: Sendable {
     private let replayLatest: Bool
     private let bufferingPolicy: AsyncStream<Element>.Continuation.BufferingPolicy
 
-    init(replayLatest: Bool, initial: Element? = nil, bufferingPolicy: AsyncStream<Element>.Continuation.BufferingPolicy = .unbounded) {
+    public init(replayLatest: Bool, initial: Element? = nil, bufferingPolicy: AsyncStream<Element>.Continuation.BufferingPolicy = .unbounded) {
         self.state = NIOLockedValueBox(State(latest: initial))
         self.replayLatest = replayLatest
         self.bufferingPolicy = bufferingPolicy
     }
 
     /// A new subscription; it ends when the consumer stops iterating or `finish()` is called.
-    func stream() -> AsyncStream<Element> {
+    public func stream() -> AsyncStream<Element> {
         let (stream, continuation) = AsyncStream.makeStream(of: Element.self, bufferingPolicy: bufferingPolicy)
         let id: UInt64 = state.withLockedValue { state in
             let id = state.nextID
@@ -35,7 +35,7 @@ final class Broadcast<Element: Sendable>: Sendable {
         return stream
     }
 
-    func yield(_ value: Element) {
+    public func yield(_ value: Element) {
         // Yield under the lock so a subscriber joining concurrently can't see values out of order.
         state.withLockedValue { state in
             state.latest = value
@@ -43,7 +43,7 @@ final class Broadcast<Element: Sendable>: Sendable {
         }
     }
 
-    func finish() {
+    public func finish() {
         // finish() runs onTermination synchronously, which takes the lock, so call it outside.
         let continuations = state.withLockedValue { state in
             defer { state.continuations.removeAll() }

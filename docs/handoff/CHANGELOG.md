@@ -4,6 +4,17 @@ Newest first. Every change to the repo adds an entry here (see "Keep the handoff
 
 Format: `## YYYY-MM-DD — title`, then what changed, why, the branch or commits, and how it was verified.
 
+## 2026-11-30 — Relay: AGPL-3.0 relicense, README refactor, and 3-layer multi-device RelayCore (main)
+- **What:**
+  - Relicensed derivative and new work under **GNU AGPL-3.0-or-later** (`LICENSE`) and added `NOTICE` preserving upstream MIT `Copyright (c) 2026 Venu005` (`https://github.com/Venu005/unison`).
+  - Updated `AGENTS.md`, `CLAUDE.md`, and `README.md` (with a full Changed/Refactored/Added feature table and upstream credit).
+  - Built the ground-up 3-layer modular multi-device `RelayCore` library target (`Package.swift`):
+    - Layer 1 (`RelayCore/API`): `RelayEngine`, `RelayCommand`, `RelayCommandResult`, `RelayEvent`, `RelayError`.
+    - Layer 2 (`RelayCore/Devices`): `DeviceRegistry` (N paired devices, default device, alias, multi-device pairing windows, `DeviceTarget` routing), isolated per-phone `DeviceEntity` actors, `DeviceStore` (`InMemoryDeviceStore`, `JSONDeviceStore` with non-destructive legacy import).
+    - Layer 3 (`RelayCore/Transport` + `MacDroidCore/Server/MultiDeviceServer.swift`): `MobileTransportAdapter`, multi-session `UnisonLanMtlsAdapter` routing concurrent mTLS 1.3 sessions by pinned client cert fingerprint, and `SimulatedTransportAdapter`.
+- **Why:** Support multiple simultaneous Android and future iOS phones with strict layer separation and zero single-phone coupling (`anuragdeshpande/archipelago-universal#203`).
+- **Verified:** `swift test --package-path mac/MacDroidCore` — 377/377 `MacDroidCoreTests` (60 suites) and 3/3 `RelayCoreTests` (2 suites, including concurrent 2-phone mTLS 1.3 server + transfer isolation) passed with zero warnings.
+
 ## 2026-11-23 — Mac download count in the README (main)
 - Added a live Shields.io count next to the download link so readers can see the total number of `Unison.dmg` downloads across GitHub releases.
 - Verified that the badge showed 227 downloads, matching the sum across six public GitHub releases.
