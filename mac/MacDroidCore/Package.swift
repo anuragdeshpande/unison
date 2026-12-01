@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .library(name: "MacDroidCore", targets: ["MacDroidCore"]),
         .library(name: "RelayCore", targets: ["RelayCore"]),
+        .executable(name: "relay", targets: ["RelayCLI"]),
         .executable(name: "macdroid-devserver", targets: ["MacDroidDevServer"]),
     ],
     dependencies: [
@@ -42,8 +43,14 @@ let package = Package(
             name: "RelayCore",
             dependencies: [
                 "MacDroidCore",
+                .product(name: "Hummingbird", package: "hummingbird"),
+                .product(name: "HTTPTypes", package: "swift-http-types"),
                 .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
             ]
+        ),
+        .executableTarget(
+            name: "RelayCLI",
+            dependencies: ["RelayCore", "MacDroidCore"]
         ),
         .executableTarget(name: "MacDroidDevServer", dependencies: ["MacDroidCore"]),
         .testTarget(

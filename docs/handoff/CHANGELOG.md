@@ -4,6 +4,13 @@ Newest first. Every change to the repo adds an entry here (see "Keep the handoff
 
 Format: `## YYYY-MM-DD — title`, then what changed, why, the branch or commits, and how it was verified.
 
+## 2026-11-30 — Relay: Full CLI, Local Control API & SurfaceCommandRegistry bridge (#205) (main)
+- **What:**
+  - Added `RelayCore/Control/` (`RelayControlProtocol`, `RelayControlServer`, `RelayControlClient`): bearer-authenticated loopback HTTP JSON server (`control.json` mode `0600`), `/v1/health`, `/v1/status`, `/v1/devices`, `/v1/events/recent`, and `/v1/command`.
+  - Added `RelayCLIParser` and `relay` executable target (`Sources/RelayCLI/main.swift`) with `--device`, `--all`, `--json`, `--state-dir` covering 100% of audited parity subcommands (`status`, `pair`, `devices`, `files`, `notifications`, `clipboard`, `calls`, `ring`, `media`, `link`, `extras`, `mirror`, `photos`, `events`, `daemon`).
+- **Why:** Enable headless CLI control, Raycast/Finder local API integration, and end-to-end automated testing (`anuragdeshpande/archipelago-universal#205`).
+- **Verified:** `swift build --package-path mac/MacDroidCore --product relay` and `swift test --package-path mac/MacDroidCore` — 377/377 `MacDroidCoreTests` + 8/8 `RelayCoreTests` (including `RelayControlAndCLITests`) passed with zero warnings.
+
 ## 2026-11-30 — Relay: 1:1 UI-to-API & Archipelago surface parity audit (#204) (main)
 - **What:**
   - Audited all 54 Swift files in `mac/MacDroid/` and documented the 1:1 parity mapping in `docs/handoff/RELAY-UI-API-PARITY.md` plus machine-checkable `RelayParityCatalog`.
