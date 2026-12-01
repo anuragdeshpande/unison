@@ -15,10 +15,14 @@ extension RelayExtensionController {
         }
 
         settingsStatusNotice = nil
+        didPublishDockFrameInCurrentEvent = false
 
         switch name {
         case "value_changed":
             if try await handleDockValueChanged(actionId: actionId, value: payload["value"]) {
+                if !didPublishDockFrameInCurrentEvent {
+                    try await publishDockWidget(force: true)
+                }
                 return
             }
             try await applyValueChanged(actionId: actionId, value: payload["value"])
@@ -27,6 +31,9 @@ extension RelayExtensionController {
                 return
             }
             if try await handleDockButtonClicked(actionId: actionId) {
+                if !didPublishDockFrameInCurrentEvent {
+                    try await publishDockWidget(force: true)
+                }
                 return
             }
             try await applyButtonClicked(actionId: actionId)
@@ -36,6 +43,9 @@ extension RelayExtensionController {
                 return
             }
             if try await handleDockFormSubmitted(actionId: actionId, values: values) {
+                if !didPublishDockFrameInCurrentEvent {
+                    try await publishDockWidget(force: true)
+                }
                 return
             }
             try await applyFormSubmitted(actionId: actionId, values: values)

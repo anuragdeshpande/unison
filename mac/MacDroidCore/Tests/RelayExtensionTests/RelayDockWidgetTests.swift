@@ -419,10 +419,25 @@ final class RelayDockWidgetTests: XCTestCase {
         XCTAssertTrue(gridFilesJSON.contains("relay.dock.sftp.copy.pixel-11."))
         XCTAssertTrue(gridFilesJSON.contains("relay.dock.sftp.move.pixel-11."))
 
-        // 7. Home omits media player when stopped/paused and physical mirror sizing preserves 1:1 physical scale
+        // 7. Home omits media player when stopped/paused, includes mirror_phase, and physical mirror sizing preserves 1:1 scale
         XCTAssertFalse(phoneTabJSON.contains("\"media_player\""))
         XCTAssertTrue(phoneTabJSON.contains("relay.dock.screenshot.pixel-11"))
         XCTAssertFalse(phoneTabJSON.contains("\"default_header_condensed\":true"))
+        XCTAssertTrue(phoneTabJSON.contains("\"mirror_phase\":\"idle\""))
+
+        var mirrorStartingState = MirrorState()
+        mirrorStartingState.phase = .starting(waitingForTap: true)
+        let startingPhoneSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [device],
+            selectedDeviceId: "pixel-11",
+            activeTab: .phone,
+            activeMirror: mirrorStartingState,
+            extensionsState: extSnapshot
+        ))
+        let startingJSON = String(data: try JSONSerialization.data(withJSONObject: startingPhoneSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
+        XCTAssertTrue(startingJSON.contains("\"mirror_phase\":\"starting\""))
+        XCTAssertTrue(startingJSON.contains("Waiting") || startingJSON.contains("Start now"))
 
         let physicalXL = RelayMirrorWindowSizing.physicalWindowSize(
             model: "Pixel 11 Pro XL",
@@ -434,5 +449,176 @@ final class RelayDockWidgetTests: XCTestCase {
         XCTAssertGreaterThan(physicalXL.width, 360)
         XCTAssertLessThan(physicalXL.width, 410)
         XCTAssertLessThanOrEqual(physicalXL.height, 1080 * 0.88 + 1)
+    }
+
+    func testLiveNonHeadlessRelayExtensionMainActorNeverDeadlocksOnMirrorAndTabs() async throws {
+        // Locate built RelayExtension binary adjacent to the test bundle (Debug/Release/out).
+        let bundleDir = Bundle(for: RelayDockWidgetTests.self).bundleURL.deletingLastPathComponent()
+        let pkgRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let candidates = [
+            bundleDir.appending(path: "RelayExtension"),
+            pkgRoot.appending(path: ".build/out/Products/Debug/RelayExtension"),
+            pkgRoot.appending(path: ".build/debug/RelayExtension"),
+        ]
+        guard let binaryURL = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) else {
+            return XCTFail("Expected RelayExtension binary near \(bundleDir.path)")
+        }
+
+        let stateDir = try makeTempDir()
+        let device = DeviceRecord(id: "dev-live-1", fingerprint: "fp-live", name: "Pixel 11 Pro XL", model: "Pixel 11 Pro XL")
+        let seededStore = JSONDeviceStore(directory: stateDir)
+        seededStore.saveDevices([device])
+        seededStore.saveDefaultDeviceId(device.id)
+
+        let proc = Process()
+        proc.executableURL = binaryURL
+        var env = ProcessInfo.processInfo.environment
+        env["RELAY_STATE_DIR"] = stateDir.path(percentEncoded: false)
+        env["RELAY_DISABLE_NETWORK"] = "1"
+        env["RELAY_RUN_APPKIT_LOOP"] = "1"
+        env["RELAY_DISABLE_PASTEBOARD"] = "1"
+        env["RELAY_DISABLE_WORKSPACE"] = "1"
+        proc.environment = env
+
+        let stdinPipe = Pipe()
+        let stdoutPipe = Pipe()
+        proc.standardInput = stdinPipe
+        proc.standardOutput = stdoutPipe
+        proc.standardError = FileHandle.nullDevice
+
+        try proc.run()
+        defer {
+            try? stdinPipe.fileHandleForWriting.close()
+            if proc.isRunning { proc.terminate() }
+            proc.waitUntilExit()
+        }
+
+        func writeIPCFrame(_ obj: [String: Any]) throws {
+            let body = try JSONSerialization.data(withJSONObject: obj)
+            var lenBE = UInt32(body.count).bigEndian
+            var packet = Data(bytes: &lenBE, count: 4)
+            packet.append(body)
+            try stdinPipe.fileHandleForWriting.write(contentsOf: packet)
+        }
+
+        var pendingBuffer = Data()
+
+        func drainFrame(matching: @Sendable ([String: Any]) -> Bool) -> [String: Any]? {
+            while pendingBuffer.count >= 4 {
+                let start = pendingBuffer.startIndex
+                let len = Int(pendingBuffer[start..<(start + 4)].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian })
+                guard len >= 0, pendingBuffer.count >= 4 + len else { break }
+                let bodyStart = start + 4
+                let body = Data(pendingBuffer[bodyStart..<(bodyStart + len)])
+                pendingBuffer = Data(pendingBuffer[(bodyStart + len)...])
+                if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any], matching(json) {
+                    return json
+                }
+            }
+            return nil
+        }
+
+        func readFrames(matching: @Sendable ([String: Any]) -> Bool, timeout: TimeInterval = 4.0) async throws -> [String: Any]? {
+            let deadline = Date().addingTimeInterval(timeout)
+            if let hit = drainFrame(matching: matching) { return hit }
+            while Date() < deadline {
+                let fd = stdoutPipe.fileHandleForReading.fileDescriptor
+                var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                let ready = poll(&pfd, 1, 50)
+                if ready > 0 {
+                    let chunk = stdoutPipe.fileHandleForReading.availableData
+                    if chunk.isEmpty { break }
+                    pendingBuffer.append(chunk)
+                    if let hit = drainFrame(matching: matching) { return hit }
+                } else {
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+            }
+            return nil
+        }
+
+        // 1. Wait for startup register_extension handshake over real NSApplication.shared.run() loop
+        let handshake = try await readFrames { ($0["method"] as? String) == "register_extension" }
+        XCTAssertNotNil(handshake, "Non-headless RelayExtension must complete handshake")
+
+        // 2. Trigger Mirror (calls @MainActor RelayMirrorWindowManager.shared.openMirror)
+        try writeIPCFrame([
+            "kind": "event",
+            "method": "button_clicked",
+            "payload": ["name": "button_clicked", "action_id": "relay.dock.mirror.dev-live-1"],
+        ])
+
+        // 3. Prove MainActor / IPC never deadlocked: heartbeat + tab switch across all tabs succeed immediately
+        try writeIPCFrame([
+            "kind": "heartbeat",
+            "nonce": "nonheadless-mirror-hb",
+            "payload": [String: Any](),
+        ])
+        let hbAck = try await readFrames { ($0["kind"] as? String) == "heartbeatAck" && ($0["nonce"] as? String) == "nonheadless-mirror-hb" }
+        XCTAssertNotNil(hbAck, "Heartbeat after clicking Mirror must ACK without MainActor deadlock")
+
+        for tab in ["notifications", "files", "photos", "phone"] {
+            try writeIPCFrame([
+                "kind": "event",
+                "method": "value_changed",
+                "payload": [
+                    "name": "value_changed",
+                    "control_id": "relay_dock_nav",
+                    "action_id": "relay.dock.tab",
+                    "value": tab,
+                ],
+            ])
+            let updated = try await readFrames { frame in
+                guard (frame["method"] as? String) == "set_dock_widget",
+                      let data = try? JSONSerialization.data(withJSONObject: frame),
+                      let text = String(data: data, encoding: .utf8) else { return false }
+                return text.contains("relay_dock_tab_content_\(tab)")
+            }
+            XCTAssertNotNil(updated, "Switching to tab '\(tab)' after clicking Mirror must emit set_dock_widget without hanging")
+        }
+    }
+
+    @MainActor
+    func testMirrorWindowManagerStaysHiddenWhileStartingAndOpensAt1to1OnStreaming() async throws {
+        _ = NSApplication.shared
+        let stateDir = try makeTempDir()
+        let device = DeviceRecord(id: "dev-win-1", fingerprint: "fp-win", name: "Pixel 11 Pro XL", model: "Pixel 11 Pro XL")
+        let identity = try Identity.generate(commonName: "Win Test Mac")
+        let engine = RelayEngine(
+            store: InMemoryDeviceStore(devices: [device], defaultDeviceId: device.id),
+            macName: "Win Test Mac",
+            appVersion: "0.1.0",
+            stateRoot: stateDir,
+            hostFingerprint: identity.fingerprint
+        )
+        _ = try await engine.start()
+
+        var starting = MirrorState()
+        starting.phase = .starting(waitingForTap: true)
+        await RelayMirrorWindowManager.shared.openMirror(deviceId: device.id, engine: engine, policy: device.policy)
+        RelayMirrorWindowManager.shared.applyMirrorStateForTesting(deviceId: device.id, state: starting)
+
+        let hiddenWin = try XCTUnwrap(RelayMirrorWindowManager.shared.activeMirrorWindow(for: device.id))
+        XCTAssertFalse(hiddenWin.isVisible, "Mirror window must remain hidden while waiting for phone permission")
+
+        var streaming = MirrorState()
+        streaming.phase = .streaming(width: 1344, height: 2992, rotation: 0)
+        streaming.control = true
+        RelayMirrorWindowManager.shared.applyMirrorStateForTesting(deviceId: device.id, state: streaming)
+
+        XCTAssertTrue(hiddenWin.isVisible, "Mirror window must reveal cleanly once MirrorPhase becomes .streaming")
+        XCTAssertGreaterThan(hiddenWin.frame.width, 200)
+        XCTAssertGreaterThan(hiddenWin.frame.height, 400)
+
+        var stopped = MirrorState()
+        stopped.phase = .stopped(.user)
+        RelayMirrorWindowManager.shared.applyMirrorStateForTesting(deviceId: device.id, state: stopped)
+        XCTAssertFalse(hiddenWin.isVisible, "Mirror window must hide when session stops")
+        RelayMirrorWindowManager.shared.closeMirror(deviceId: device.id)
+        XCTAssertNil(RelayMirrorWindowManager.shared.activeMirrorWindow(for: device.id))
+        await engine.stop()
     }
 }

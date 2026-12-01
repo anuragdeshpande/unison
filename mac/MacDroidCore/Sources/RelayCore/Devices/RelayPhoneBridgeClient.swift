@@ -570,6 +570,20 @@ public actor RelayPhoneBridgeClient {
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private final class ResumeOnceBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var finished = false
+        private let continuation: CheckedContinuation<Data, Never>
+        init(_ continuation: CheckedContinuation<Data, Never>) { self.continuation = continuation }
+        func finish(with data: Data) {
+            lock.lock()
+            let shouldResume = !finished
+            if shouldResume { finished = true }
+            lock.unlock()
+            if shouldResume { continuation.resume(returning: data) }
+        }
+    }
+
     private static func runAdbData(binary: String, arguments: [String]) async -> Data {
         await withCheckedContinuation { continuation in
             let process = Process()
@@ -578,14 +592,21 @@ public actor RelayPhoneBridgeClient {
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { _ in
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                continuation.resume(returning: data)
+            let box = ResumeOnceBox(continuation)
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 10.0) {
+                if process.isRunning { process.terminate() }
+                box.finish(with: Data())
             }
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(returning: Data())
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try process.run()
+                    // Drain stdout BEFORE waitUntilExit so outputs > 64 KB (e.g. screencap PNG) never fill the pipe buffer and deadlock.
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    process.waitUntilExit()
+                    box.finish(with: data)
+                } catch {
+                    box.finish(with: Data())
+                }
             }
         }
     }

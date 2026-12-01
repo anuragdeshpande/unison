@@ -1,3 +1,4 @@
+import Foundation
 import NIOConcurrencyHelpers
 
 /// Fans values out to any number of `AsyncStream` subscribers.
@@ -10,6 +11,7 @@ public final class Broadcast<Element: Sendable>: Sendable {
     }
 
     private let state: NIOLockedValueBox<State>
+    private let yieldLock = NSLock()
     private let replayLatest: Bool
     private let bufferingPolicy: AsyncStream<Element>.Continuation.BufferingPolicy
 
@@ -36,11 +38,14 @@ public final class Broadcast<Element: Sendable>: Sendable {
     }
 
     public func yield(_ value: Element) {
-        // Yield under the lock so a subscriber joining concurrently can't see values out of order.
-        state.withLockedValue { state in
+        // Snapshot under state lock, yield outside it so onTermination (called under Task/AsyncStream locks) never ABBA-deadlocks with state.
+        yieldLock.lock()
+        defer { yieldLock.unlock() }
+        let continuations: [AsyncStream<Element>.Continuation] = state.withLockedValue { state in
             state.latest = value
-            for continuation in state.continuations.values { continuation.yield(value) }
+            return Array(state.continuations.values)
         }
+        for continuation in continuations { continuation.yield(value) }
     }
 
     public func finish() {

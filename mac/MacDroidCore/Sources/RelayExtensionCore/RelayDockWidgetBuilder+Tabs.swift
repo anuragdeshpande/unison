@@ -29,17 +29,41 @@ extension RelayDockWidgetBuilder {
     }
 
     private static func buildPhoneTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {
+        let mirrorPhaseString: String
+        let mirrorStatusMsg: String?
+        if let phase = snapshot.activeMirror?.phase {
+            switch phase {
+            case .starting:
+                mirrorPhaseString = "starting"
+                mirrorStatusMsg = "Tap \"Start now\" on \(device.displayName) to share its screen."
+            case .streaming:
+                mirrorPhaseString = "streaming"
+                mirrorStatusMsg = "Live 1:1 floating window active"
+            case .idle, .stopped:
+                mirrorPhaseString = "idle"
+                mirrorStatusMsg = nil
+            }
+        } else {
+            mirrorPhaseString = device.isMirroring ? "streaming" : "idle"
+            mirrorStatusMsg = device.isMirroring ? "Live 1:1 floating window active" : nil
+        }
+
         var controlPayload: [String: Any] = [
             "device_name": device.displayName,
             "is_connected": device.connected,
-            "is_mirroring": device.isMirroring,
+            "is_mirroring": device.isMirroring || mirrorPhaseString == "streaming",
+            "mirror_phase": mirrorPhaseString,
             "is_ringing": device.isRinging,
             "mirror_action_id": "relay.dock.mirror.\(device.id)",
+            "focus_mirror_action_id": "relay.dock.mirror.focus.\(device.id)",
             "ring_action_id": "relay.dock.ring.\(device.id)",
             "dial_action_id": "relay.dock.dial.\(device.id)",
             "screenshot_action_id": "relay.dock.screenshot.\(device.id)",
             "capture_photo_action_id": "relay.dock.capture.\(device.id)",
         ]
+        if let mirrorStatusMsg {
+            controlPayload["mirror_status_message"] = mirrorStatusMsg
+        }
         if let composite = snapshot.compositedMockupPath, !composite.isEmpty {
             controlPayload["mockup_image_path"] = composite
         }

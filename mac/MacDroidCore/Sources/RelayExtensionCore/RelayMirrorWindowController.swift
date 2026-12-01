@@ -233,10 +233,19 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                         aspect = nextAspect
                         resizePreservingPhysicalScale()
                     }
+                } else {
+                    resizePreservingPhysicalScale()
                 }
+                if !window.isVisible {
+                    window.center()
+                }
+                window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
             case .stopped(let reason):
                 statusOverlay.stringValue = "Mirror stopped (\(reason))"
                 statusOverlay.isHidden = false
+                window.orderOut(nil)
+                onClose?()
             }
         }
 
@@ -273,12 +282,12 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
     private var windowsByDevice: [String: SessionWindow] = [:]
 
     func openMirror(deviceId: String, engine: RelayEngine, policy: DevicePolicy) async {
+        guard let entity = await engine.registry.entity(id: deviceId) else { return }
         if let existing = windowsByDevice[deviceId] {
-            existing.window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            let currentState = await entity.mirror.state
+            existing.updatePhase(currentState)
             return
         }
-        guard let entity = await engine.registry.entity(id: deviceId) else { return }
         let record = await entity.record
         let renderer = RelayMirrorRenderer(muted: !policy.mirrorAudio) {
             Task { _ = try? await engine.execute(.sendMirrorInput(deviceId: deviceId, input: .requestKeyframe)) }
@@ -307,8 +316,6 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             }
         )
         windowsByDevice[deviceId] = sessionWin
-        sessionWin.window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
 
         let initial = await entity.mirror.state
         sessionWin.updatePhase(initial)
@@ -325,6 +332,14 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         existing.stateTask?.cancel()
         existing.renderer.stop()
         existing.window.close()
+    }
+
+    internal func activeMirrorWindow(for deviceId: String) -> NSWindow? {
+        windowsByDevice[deviceId]?.window
+    }
+
+    internal func applyMirrorStateForTesting(deviceId: String, state: MirrorState) {
+        windowsByDevice[deviceId]?.updatePhase(state)
     }
 }
 
@@ -344,17 +359,19 @@ public struct LiveRelayAuxiliarySurfaceLauncher: RelayAuxiliarySurfaceLauncher {
         case .photos:
             return true
         case .sendFilePicker(let deviceId):
-            let paths = await MainActor.run { () -> [String] in
+            Task { @MainActor in
                 let panel = NSOpenPanel()
                 panel.canChooseFiles = true
                 panel.canChooseDirectories = false
                 panel.allowsMultipleSelection = true
                 panel.prompt = "Send to Phone"
                 NSApp.activate(ignoringOtherApps: true)
-                return panel.runModal() == .OK ? panel.urls.map(\.path) : []
+                let paths = panel.runModal() == .OK ? panel.urls.map(\.path) : []
+                guard !paths.isEmpty else { return }
+                Task.detached {
+                    _ = try? await engine.execute(.sendFiles(target: .device(deviceId), paths: paths))
+                }
             }
-            guard !paths.isEmpty else { return false }
-            _ = try? await engine.execute(.sendFiles(target: .device(deviceId), paths: paths))
             return true
         }
     }

@@ -4,10 +4,11 @@ import MacDroidCore
 import RelayCore
 
 extension RelayExtensionController {
-    public func publishDockWidget() async throws {
+    public func publishDockWidget(force: Bool = false) async throws {
         guard settingsStore.current.isEnabled else {
             lastPublishedDockSpecHash = nil
             try writer.sendEvent(method: "clear_dock_widget", payload: [String: Any]())
+            didPublishDockFrameInCurrentEvent = true
             return
         }
 
@@ -110,12 +111,13 @@ extension RelayExtensionController {
         ))
         if let encoded = try? JSONSerialization.data(withJSONObject: spec, options: [.sortedKeys]) {
             let digest = SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
-            if digest == lastPublishedDockSpecHash {
+            if !force && digest == lastPublishedDockSpecHash {
                 return
             }
             lastPublishedDockSpecHash = digest
         }
         try writer.sendEvent(method: "set_dock_widget", payload: spec)
+        didPublishDockFrameInCurrentEvent = true
     }
 
     func refreshDockWidgetIfNeeded(for eventKind: RelayEventKind) {
@@ -213,24 +215,34 @@ extension RelayExtensionController {
 
     @discardableResult
     func handleDockButtonClicked(actionId: String) async throws -> Bool {
+        if actionId.hasPrefix("relay.dock.mirror.focus.") {
+            let deviceId = String(actionId.dropFirst("relay.dock.mirror.focus.".count))
+            guard let entity = await engine.registry.entity(id: deviceId) else { return true }
+            let policy = await entity.record.policy
+            _ = await auxiliaryLauncher.open(.mirror(deviceId: deviceId, policy: policy))
+            return true
+        }
+
         if actionId.hasPrefix("relay.dock.mirror.") {
             let deviceId = String(actionId.dropFirst("relay.dock.mirror.".count))
             guard let entity = await engine.registry.entity(id: deviceId) else { return true }
             let mirrorState = await entity.mirror.state
+            let record = await entity.record
             if mirrorState.isActive {
                 _ = try? await engine.execute(.stopMirror(deviceId: deviceId))
                 await auxiliaryLauncher.closeMirror(deviceId: deviceId)
                 dockStatusNotice = "Screen mirroring stopped."
             } else {
-                let policy = await entity.record.policy
+                // Attach the video/audio sink and state observer before starting so SPS/PPS frames never race;
+                // the floating window remains hidden until MirrorPhase transitions to .streaming.
+                _ = await auxiliaryLauncher.open(.mirror(deviceId: deviceId, policy: record.policy))
                 _ = try? await engine.execute(.startMirror(
                     deviceId: deviceId,
-                    maxSize: policy.mirrorQuality,
-                    fps: policy.mirrorFPS,
-                    audio: policy.mirrorAudio
+                    maxSize: record.policy.mirrorQuality,
+                    fps: record.policy.mirrorFPS,
+                    audio: record.policy.mirrorAudio
                 ))
-                _ = await auxiliaryLauncher.open(.mirror(deviceId: deviceId, policy: policy))
-                dockStatusNotice = "Mirroring started."
+                dockStatusNotice = "Waiting for screen share permission on \(record.displayName)…"
             }
             try await publishDockWidget()
             return true
@@ -257,7 +269,9 @@ extension RelayExtensionController {
 
         if actionId.hasPrefix("relay.dock.screenshot.") {
             let deviceId = String(actionId.dropFirst("relay.dock.screenshot.".count))
-            await grabPhoneScreenshot(deviceId: deviceId)
+            dockStatusNotice = "Capturing screenshot…"
+            try await publishDockWidget(force: true)
+            Task { await self.grabPhoneScreenshot(deviceId: deviceId) }
             return true
         }
 

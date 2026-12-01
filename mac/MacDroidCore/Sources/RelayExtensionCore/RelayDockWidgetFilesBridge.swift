@@ -144,12 +144,14 @@ extension RelayExtensionController {
         let result = await entity.extensions.capturePhoneScreenshot(to: destRoot)
         if let pngData = result.pngData,
            ProcessInfo.processInfo.environment["RELAY_DISABLE_PASTEBOARD"] != "1" {
-            let pb = NSPasteboard.general
-            pb.clearContents()
-            pb.setData(pngData, forType: .png)
+            await MainActor.run {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setData(pngData, forType: .png)
+            }
         }
         dockStatusNotice = result.message
         await loadMacDirectory(path: macCurrentPath)
-        try? await publishDockWidget()
+        try? await publishDockWidget(force: true)
     }
 }

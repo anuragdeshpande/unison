@@ -51,6 +51,7 @@ public actor RelayExtensionController {
     var macLoading: Bool = false
     var macError: String?
     var lastPublishedDockSpecHash: String?
+    var didPublishDockFrameInCurrentEvent = false
 
     public init(
         engine: RelayEngine,

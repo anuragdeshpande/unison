@@ -6,8 +6,46 @@ import RelayExtensionCore
 
 @main
 enum RelayExtensionMain {
-    static func main() async {
+    static func main() {
         let env = ProcessInfo.processInfo.environment
+        let disableNetwork = env["RELAY_DISABLE_NETWORK"] == "1"
+        let headless = (disableNetwork || env["RELAY_HEADLESS"] == "1") && env["RELAY_RUN_APPKIT_LOOP"] != "1"
+
+        if headless {
+            let done = DispatchSemaphore(value: 0)
+            Task.detached(priority: .userInitiated) {
+                let exitCode = await runExtensionLifecycle(headless: true, env: env)
+                done.signal()
+                if exitCode != 0 {
+                    Foundation.exit(exitCode)
+                }
+            }
+            done.wait()
+            return
+        }
+
+        // Start AppKit OUTSIDE MainActor.run / DispatchQueue.main so @MainActor tasks
+        // from detached IPC & WebSocket tasks drain normally on CFRunLoop ticks.
+        _ = MainActor.assumeIsolated {
+            NSApplication.shared.setActivationPolicy(.accessory)
+        }
+        Task.detached(priority: .userInitiated) {
+            let exitCode = await runExtensionLifecycle(headless: false, env: env)
+            DispatchQueue.main.async {
+                if exitCode != 0 {
+                    Foundation.exit(exitCode)
+                }
+                NSApplication.shared.terminate(nil)
+            }
+        }
+        MainActor.assumeIsolated {
+            NSApplication.shared.run()
+        }
+    }
+
+    private static func runExtensionLifecycle(headless: Bool, env: [String: String]) async -> Int32 {
+        let disableNetwork = env["RELAY_DISABLE_NETWORK"] == "1"
+        let useEphemeralIdentity = env["RELAY_EPHEMERAL_IDENTITY"] == "1" || disableNetwork
         let stateRoot: URL = {
             if let override = env["RELAY_STATE_DIR"], !override.isEmpty {
                 return URL(fileURLWithPath: override, isDirectory: true)
@@ -19,11 +57,7 @@ enum RelayExtensionMain {
                 .appending(path: "Extensions", directoryHint: .isDirectory)
                 .appending(path: RelayExtensionMetadata.extensionId, directoryHint: .isDirectory)
         }()
-
         let macName = Host.current().localizedName ?? "Mac"
-        let disableNetwork = env["RELAY_DISABLE_NETWORK"] == "1"
-        let headless = disableNetwork || env["RELAY_HEADLESS"] == "1"
-        let useEphemeralIdentity = env["RELAY_EPHEMERAL_IDENTITY"] == "1" || disableNetwork
 
         do {
             try FileManager.default.createDirectory(at: stateRoot, withIntermediateDirectories: true)
@@ -77,36 +111,14 @@ enum RelayExtensionMain {
 
             try await controller.start()
 
-            if headless {
-                while let frame = try RelayIPCFraming.readFrame(from: .standardInput) {
-                    try await controller.handleFrame(frame)
-                }
-                await controller.stop()
-            } else {
-                await MainActor.run {
-                    let app = NSApplication.shared
-                    app.setActivationPolicy(.accessory)
-                }
-                Task.detached(priority: .userInitiated) {
-                    do {
-                        while let frame = try RelayIPCFraming.readFrame(from: .standardInput) {
-                            try await controller.handleFrame(frame)
-                        }
-                        await controller.stop()
-                        await MainActor.run { NSApp.terminate(nil) }
-                    } catch {
-                        fputs("[RelayExtension] ipc error: \(error)\n", stderr)
-                        await controller.stop()
-                        await MainActor.run { NSApp.terminate(nil) }
-                    }
-                }
-                await MainActor.run {
-                    NSApplication.shared.run()
-                }
+            while let frame = try RelayIPCFraming.readFrame(from: .standardInput) {
+                try await controller.handleFrame(frame)
             }
+            await controller.stop()
+            return 0
         } catch {
             fputs("[RelayExtension] fatal error: \(error)\n", stderr)
-            Foundation.exit(1)
+            return 1
         }
     }
 }
