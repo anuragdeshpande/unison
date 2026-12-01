@@ -51,6 +51,80 @@ public enum RelayFilesSubTab: String, Codable, Equatable, CaseIterable, Sendable
     }
 }
 
+public enum RelayFilesViewMode: String, Codable, Equatable, CaseIterable, Sendable {
+    case list
+    case grid
+
+    public var title: String {
+        switch self {
+        case .list: return "List"
+        case .grid: return "Grid"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .list: return "list.bullet"
+        case .grid: return "square.grid.2x2"
+        }
+    }
+}
+
+public enum RelayFilesSortField: String, Codable, Equatable, CaseIterable, Sendable {
+    case name
+    case size
+    case kind
+
+    public var title: String {
+        switch self {
+        case .name: return "Name"
+        case .size: return "Size"
+        case .kind: return "Kind"
+        }
+    }
+}
+
+public enum RelayFilesFilter {
+    public static func apply(
+        entries: [SftpRemoteEntry],
+        query: String,
+        sortField: RelayFilesSortField,
+        ascending: Bool,
+        foldersFirst: Bool
+    ) -> [SftpRemoteEntry] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = needle.isEmpty
+            ? entries
+            : entries.filter { $0.name.localizedCaseInsensitiveContains(needle) }
+
+        return filtered.sorted { lhs, rhs in
+            if foldersFirst, lhs.isDirectory != rhs.isDirectory {
+                return lhs.isDirectory
+            }
+            let cmp: ComparisonResult
+            switch sortField {
+            case .name:
+                cmp = lhs.name.localizedStandardCompare(rhs.name)
+            case .size:
+                if lhs.size == rhs.size {
+                    cmp = lhs.name.localizedStandardCompare(rhs.name)
+                } else {
+                    cmp = lhs.size < rhs.size ? .orderedAscending : .orderedDescending
+                }
+            case .kind:
+                let extL = lhs.isDirectory ? "" : URL(fileURLWithPath: lhs.name).pathExtension.lowercased()
+                let extR = rhs.isDirectory ? "" : URL(fileURLWithPath: rhs.name).pathExtension.lowercased()
+                if extL == extR {
+                    cmp = lhs.name.localizedStandardCompare(rhs.name)
+                } else {
+                    cmp = extL.localizedStandardCompare(extR)
+                }
+            }
+            return ascending ? (cmp != .orderedDescending) : (cmp == .orderedDescending)
+        }
+    }
+}
+
 /// Persistent extension-level settings synced alongside per-device `DevicePolicy` records.
 public struct RelayExtensionPersistentSettings: Codable, Equatable, Sendable {
     public var isEnabled: Bool

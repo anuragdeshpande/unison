@@ -357,5 +357,54 @@ final class RelayDockWidgetTests: XCTestCase {
         let centerColor = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2))
         let luma = (Double(centerColor.redComponent) + Double(centerColor.greenComponent) + Double(centerColor.blueComponent)) / 3.0
         XCTAssertGreaterThan(luma, 0.22)
+
+        // 6. Files search, Finder-style sorting, grid mode, and minimal SFTP/ADB state buttons in header & Phone tab
+        let entries = [
+            SftpRemoteEntry(name: "zeta.png", path: "/DCIM/zeta.png", isDirectory: false, size: 120),
+            SftpRemoteEntry(name: "Camera", path: "/DCIM/Camera", isDirectory: true, size: 0),
+            SftpRemoteEntry(name: "alpha.jpg", path: "/DCIM/alpha.jpg", isDirectory: false, size: 540),
+        ]
+        let bySizeAsc = RelayFilesFilter.apply(entries: entries, query: "", sortField: .size, ascending: true, foldersFirst: true)
+        XCTAssertEqual(bySizeAsc.map(\.name), ["Camera", "zeta.png", "alpha.jpg"])
+        let filtered = RelayFilesFilter.apply(entries: entries, query: "cam", sortField: .name, ascending: true, foldersFirst: true)
+        XCTAssertEqual(filtered.map(\.name), ["Camera"])
+
+        let sftpSnap = SftpStatus(enabled: true, host: "192.168.1.50", port: 2222, username: "relay", rootLabel: "Downloads", readOnly: false)
+        let adbSnap = AdbStatus(developerOptionsEnabled: true, wirelessDebugEnabled: false, ip: "192.168.1.50", connectPort: nil, pairingPort: nil)
+        let extSnapshot = DeviceExtensionsSnapshot(sftp: sftpSnap, adb: adbSnap)
+
+        let phoneTabSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [device],
+            selectedDeviceId: "pixel-11",
+            activeTab: .phone,
+            extensionsState: extSnapshot
+        ))
+        let phoneTabJSON = String(data: try JSONSerialization.data(withJSONObject: phoneTabSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
+        XCTAssertTrue(phoneTabJSON.contains("SFTP · Enabled"))
+        XCTAssertTrue(phoneTabJSON.contains("sftp://192.168.1.50:2222"))
+        XCTAssertTrue(phoneTabJSON.contains("ADB · Disabled"))
+
+        let gridFilesSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [device],
+            selectedDeviceId: "pixel-11",
+            activeTab: .files,
+            extensionsState: extSnapshot,
+            activeFilesSubTab: .folders,
+            sftpCurrentPath: "/DCIM",
+            sftpEntries: entries,
+            sftpSearchQuery: "",
+            sftpViewMode: .grid,
+            sftpSortField: .kind,
+            sftpSortAscending: true,
+            sftpFoldersFirst: true
+        ))
+        let gridFilesJSON = String(data: try JSONSerialization.data(withJSONObject: gridFilesSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
+        XCTAssertTrue(gridFilesJSON.contains("relay_dock_header_phone_with_states"))
+        XCTAssertTrue(gridFilesJSON.contains("\"icon_only\""))
+        XCTAssertTrue(gridFilesJSON.contains("relay_dock_sftp_search"))
+        XCTAssertTrue(gridFilesJSON.contains("relay_dock_sftp_grid_row_"))
+        XCTAssertTrue(gridFilesJSON.contains("relay_dock_sftp_sort"))
     }
 }

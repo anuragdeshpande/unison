@@ -4,20 +4,29 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.DeveloperMode
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
@@ -29,12 +38,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.macdroid.app.graph
 import dev.macdroid.app.ui.files.FilesViewModel
 import dev.macdroid.app.ui.files.TransferRow
 import dev.macdroid.app.ui.files.openReceived
@@ -46,14 +58,27 @@ import dev.macdroid.app.ui.tour.TourTarget
 import dev.macdroid.app.ui.tour.tourTarget
 
 @Composable
-fun HomeScreen(onPairAgain: () -> Unit, viewModel: HomeViewModel = viewModel(), filesViewModel: FilesViewModel = viewModel()) {
+fun HomeScreen(
+    onPairAgain: () -> Unit,
+    onOpenWirelessDebug: () -> Unit = {},
+    viewModel: HomeViewModel = viewModel(),
+    filesViewModel: FilesViewModel = viewModel(),
+) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val files by filesViewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appGraph = context.graph
+    val sftpStatus by appGraph.sftpServer.status.collectAsStateWithLifecycle()
+    val adbStatus by appGraph.wirelessDebugManager.status.collectAsStateWithLifecycle()
     val pickers = rememberSendPickers(filesViewModel::send)
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { filesViewModel.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        filesViewModel.refresh()
+        appGraph.wirelessDebugManager.refresh()
+    }
     var sendMenu by remember { mutableStateOf(false) }
     var confirmPairAgain by remember { mutableStateOf(false) }
+    var infoTitle by remember { mutableStateOf<String?>(null) }
+    var infoBody by remember { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -68,6 +93,42 @@ fun HomeScreen(onPairAgain: () -> Unit, viewModel: HomeViewModel = viewModel(), 
                 StatusAction.PairAgain -> confirmPairAgain = true
                 StatusAction.None -> Unit
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HomeServiceStateButton(
+                label = if (sftpStatus.enabled) "SFTP · Enabled" else "SFTP · Disabled",
+                enabledState = sftpStatus.enabled,
+                icon = Icons.Rounded.Dns,
+                modifier = Modifier.weight(1f),
+                onClick = { appGraph.sftpServer.setEnabled(!sftpStatus.enabled) },
+                onShowInfo = {
+                    infoTitle = "Phone SFTP Server"
+                    infoBody = if (sftpStatus.enabled) {
+                        "Endpoint: sftp://${sftpStatus.host}:${sftpStatus.port}\nFolder scope: ${sftpStatus.rootLabel}\nUser: ${sftpStatus.username}"
+                    } else {
+                        "SFTP server is currently disabled.\nTap the state button to enable (${sftpStatus.rootLabel})."
+                    }
+                },
+            )
+            HomeServiceStateButton(
+                label = if (adbStatus.wirelessDebugEnabled) "ADB · Enabled" else "ADB · Disabled",
+                enabledState = adbStatus.wirelessDebugEnabled,
+                icon = Icons.Rounded.DeveloperMode,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenWirelessDebug,
+                onShowInfo = {
+                    infoTitle = "Wireless Debugging (ADB)"
+                    infoBody = if (adbStatus.wirelessDebugEnabled) {
+                        val endpoint = adbStatus.ip?.let { "$it:${adbStatus.connectPort ?: 5555}" } ?: "Waiting for port"
+                        "Endpoint: $endpoint\nTap the state button to open pairing & connection controls."
+                    } else {
+                        "Wireless Debugging is currently disabled.\nTap the state button for guided setup."
+                    }
+                },
+            )
         }
         OutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 12.dp)) {
@@ -119,5 +180,51 @@ fun HomeScreen(onPairAgain: () -> Unit, viewModel: HomeViewModel = viewModel(), 
             },
             dismissButton = { TextButton(onClick = { confirmPairAgain = false }) { Text("Cancel") } },
         )
+    }
+    if (infoTitle != null && infoBody != null) {
+        AlertDialog(
+            onDismissRequest = { infoTitle = null; infoBody = null },
+            title = { Text(infoTitle!!) },
+            text = { Text(infoBody!!) },
+            confirmButton = { TextButton(onClick = { infoTitle = null; infoBody = null }) { Text("Done") } },
+        )
+    }
+}
+
+@Composable
+private fun HomeServiceStateButton(
+    label: String,
+    enabledState: Boolean,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onShowInfo: () -> Unit,
+) {
+    val container = if (enabledState) Color(0x2434C759) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val content = if (enabledState) Color(0xFF248A3D) else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilledTonalButton(
+            onClick = onClick,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = container,
+                contentColor = content,
+            ),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+        IconButton(onClick = onShowInfo, modifier = Modifier.size(34.dp)) {
+            Icon(
+                Icons.Rounded.Info,
+                contentDescription = "Connection URL details",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }

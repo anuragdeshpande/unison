@@ -42,6 +42,11 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
     public let sftpEntries: [SftpRemoteEntry]
     public let sftpLoading: Bool
     public let sftpError: String?
+    public let sftpSearchQuery: String
+    public let sftpViewMode: RelayFilesViewMode
+    public let sftpSortField: RelayFilesSortField
+    public let sftpSortAscending: Bool
+    public let sftpFoldersFirst: Bool
     public let statusMessage: String?
 
     public init(
@@ -68,6 +73,11 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         sftpEntries: [SftpRemoteEntry] = [],
         sftpLoading: Bool = false,
         sftpError: String? = nil,
+        sftpSearchQuery: String = "",
+        sftpViewMode: RelayFilesViewMode = .list,
+        sftpSortField: RelayFilesSortField = .name,
+        sftpSortAscending: Bool = true,
+        sftpFoldersFirst: Bool = true,
         statusMessage: String? = nil
     ) {
         self.isEnabled = isEnabled
@@ -93,6 +103,11 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         self.sftpEntries = sftpEntries
         self.sftpLoading = sftpLoading
         self.sftpError = sftpError
+        self.sftpSearchQuery = sftpSearchQuery
+        self.sftpViewMode = sftpViewMode
+        self.sftpSortField = sftpSortField
+        self.sftpSortAscending = sftpSortAscending
+        self.sftpFoldersFirst = sftpFoldersFirst
         self.statusMessage = statusMessage
     }
 
@@ -499,6 +514,46 @@ public enum RelayDockWidgetBuilder {
             mockupSource = mockup.preferredSourceDictionary
         }
 
+        let mockupImageNode: [String: Any] = [
+            "type": "image",
+            "id": "relay_dock_phone_mockup",
+            "source": mockupSource,
+            "width": 52.0,
+            "height": 104.0,
+            "corner_radius": 10.0,
+        ]
+
+        var headerHeroRow: [String: Any] = mockupImageNode
+        if snapshot.activeTab == .files {
+            let stateBtns = stateToggleButtonDescriptors(snapshot: snapshot, device: activeDevice, iconOnly: true)
+            if !stateBtns.isEmpty {
+                headerHeroRow = [
+                    "type": "container",
+                    "id": "relay_dock_header_phone_with_states",
+                    "axis": "horizontal",
+                    "alignment": "center",
+                    "spacing": 10.0,
+                    "children": [
+                        mockupImageNode,
+                        [
+                            "type": "container",
+                            "id": "relay_dock_header_state_col",
+                            "axis": "vertical",
+                            "alignment": "center",
+                            "spacing": 6.0,
+                            "children": [[
+                                "type": "button_group",
+                                "id": "relay_dock_header_state_btns",
+                                "buttons": stateBtns,
+                                "spacing": 6.0,
+                                "alignment": "center",
+                            ]],
+                        ],
+                    ],
+                ]
+            }
+        }
+
         return [
             "type": "container",
             "id": "relay_dock_top_center_single",
@@ -506,14 +561,7 @@ public enum RelayDockWidgetBuilder {
             "alignment": "center",
             "spacing": 4.0,
             "children": [
-                [
-                    "type": "image",
-                    "id": "relay_dock_phone_mockup",
-                    "source": mockupSource,
-                    "width": 52.0,
-                    "height": 104.0,
-                    "corner_radius": 10.0,
-                ],
+                headerHeroRow,
                 [
                     "type": "text",
                     "id": "relay_dock_single_name",
@@ -530,6 +578,44 @@ public enum RelayDockWidgetBuilder {
                 ],
             ],
         ]
+    }
+
+    static func stateToggleButtonDescriptors(
+        snapshot: RelayDockWidgetSnapshot,
+        device: DeviceSnapshot,
+        iconOnly: Bool
+    ) -> [[String: Any]] {
+        var buttons: [[String: Any]] = []
+        if let sftp = snapshot.extensionsState?.sftp {
+            let tip = sftp.enabled
+                ? "SFTP Enabled · sftp://\(sftp.host):\(sftp.port) (\(sftp.rootLabel)) — Click to disconnect"
+                : "SFTP Disabled — Click to enable (\(sftp.rootLabel))"
+            buttons.append([
+                "id": iconOnly ? "relay_hdr_sftp_btn" : "relay_home_sftp_btn",
+                "title": iconOnly ? "SFTP" : (sftp.enabled ? "SFTP · Enabled" : "SFTP · Disabled"),
+                "icon": "server.rack",
+                "action_id": "relay.dock.sftp.\(sftp.enabled ? "off" : "on").\(device.id)",
+                "style": iconOnly ? "icon_only" : "secondary",
+                "tone": sftp.enabled ? "success" : "neutral",
+                "tooltip": tip,
+            ])
+        }
+        if let adb = snapshot.extensionsState?.adb {
+            let endpoint = adb.ip.map { "\($0):\(adb.connectPort ?? 5555)" } ?? "Phone"
+            let tip = adb.wirelessDebugEnabled
+                ? "Wireless Debugging Enabled · \(endpoint) — Click to connect"
+                : "Wireless Debugging Disabled — Click to open setup"
+            buttons.append([
+                "id": iconOnly ? "relay_hdr_adb_btn" : "relay_home_adb_btn",
+                "title": iconOnly ? "ADB" : (adb.wirelessDebugEnabled ? "ADB · Enabled" : "ADB · Disabled"),
+                "icon": "wrench.and.screwdriver",
+                "action_id": "relay.dock.adb.\(device.id)",
+                "style": iconOnly ? "icon_only" : "secondary",
+                "tone": adb.wirelessDebugEnabled ? "success" : "neutral",
+                "tooltip": tip,
+            ])
+        }
+        return buttons
     }
 
     private static func buildBottomNavigationBar(activeTab: RelayDockTab) -> [String: Any] {

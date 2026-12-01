@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="clipboard" path="clipboard/" />
     <cache-path name="clipboard_out" path="clipboard-out/" />
+    <external-path name="external_files" path="." />
 </paths>

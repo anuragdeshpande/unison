@@ -9,7 +9,12 @@ import RelayCore
 /// `jamesjingyi/mockup-device-frames` bezel (or thin titanium frame) with an
 /// actively backlit, luminance-lifted live wallpaper so the display looks vivid and lit.
 public enum PhoneMockupCompositor {
-    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private static let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let ciContext = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .workingColorSpace: srgbSpace,
+        .outputColorSpace: srgbSpace,
+    ])
 
     public static func defaultCacheDirectory() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -38,7 +43,7 @@ public enum PhoneMockupCompositor {
         }()
         let hasMockup = mockupLocalPath.map { fm.fileExists(atPath: $0) } ?? false
         let signature = [
-            "v3",
+            "v4",
             deviceId,
             slug,
             hasMockup ? (mockupLocalPath ?? "") : "fallback",
@@ -89,30 +94,20 @@ public enum PhoneMockupCompositor {
     ) -> Data? {
         let width = 320
         let height = 640
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: width,
-            pixelsHigh: height,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let cg = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: srgb,
+            bitmapInfo: bitmapInfo
         ) else {
             return nil
         }
-        rep.size = NSSize(width: width, height: height)
 
-        guard let graphicsContext = NSGraphicsContext(bitmapImageRep: rep) else {
-            return nil
-        }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = graphicsContext
-        defer { NSGraphicsContext.restoreGraphicsState() }
-
-        let cg = graphicsContext.cgContext
         let canvas = CGRect(x: 0, y: 0, width: width, height: height)
         cg.clear(canvas)
 
@@ -164,45 +159,57 @@ public enum PhoneMockupCompositor {
             drawScreenCameraPill(in: cg, screenRect: screenRect, slug: slug)
         }
 
-        return rep.representation(using: .png, properties: [:])
+        guard let outCG = cg.makeImage() else { return nil }
+        let outRep = NSBitmapImageRep(cgImage: outCG)
+        return outRep.representation(using: .png, properties: [:])
     }
 
-    /// Boosts exposure and saturation on dark wallpapers so the phone display looks brightly backlit like an active OLED panel.
+    /// Boosts exposure, gamma, and vibrance on wallpapers in sRGB without adding milky washout so dark wallpapers look vividly backlit.
     static func brightenForActiveDisplay(_ image: CGImage) -> CGImage {
         let luma = averageLuminance(of: image)
-        // Adaptive EV lift: dark wallpapers (~0.18 luma) receive ~+0.9 EV lift; bright ones get subtle crispness.
-        let exposureBoost: Double
-        let brightnessLift: Double
+        let exposureEV: Double
+        let gammaPower: Double
+        let vibrance: Double
         if luma < 0.28 {
-            exposureBoost = 0.95
-            brightnessLift = 0.08
+            exposureEV = 1.05
+            gammaPower = 0.78
+            vibrance = 0.42
         } else if luma < 0.48 {
-            exposureBoost = 0.55
-            brightnessLift = 0.05
+            exposureEV = 0.55
+            gammaPower = 0.88
+            vibrance = 0.30
         } else {
-            exposureBoost = 0.22
-            brightnessLift = 0.02
+            exposureEV = 0.20
+            gammaPower = 0.95
+            vibrance = 0.18
         }
 
-        let inputCI = CIImage(cgImage: image)
-        guard let exposureFilter = CIFilter(name: "CIExposureAdjust") else { return image }
-        exposureFilter.setValue(inputCI, forKey: kCIInputImageKey)
-        exposureFilter.setValue(exposureBoost, forKey: kCIInputEVKey)
-        guard let exposed = exposureFilter.outputImage else { return image }
-
-        guard let colorFilter = CIFilter(name: "CIColorControls") else {
-            return ciContext.createCGImage(exposed, from: inputCI.extent) ?? image
+        var working = CIImage(cgImage: image)
+        if let exposureFilter = CIFilter(name: "CIExposureAdjust") {
+            exposureFilter.setValue(working, forKey: kCIInputImageKey)
+            exposureFilter.setValue(exposureEV, forKey: kCIInputEVKey)
+            if let out = exposureFilter.outputImage { working = out }
         }
-        colorFilter.setValue(exposed, forKey: kCIInputImageKey)
-        colorFilter.setValue(1.24, forKey: kCIInputSaturationKey)
-        colorFilter.setValue(1.08, forKey: kCIInputContrastKey)
-        colorFilter.setValue(brightnessLift, forKey: kCIInputBrightnessKey)
-
-        guard let finalCI = colorFilter.outputImage,
-              let outCG = ciContext.createCGImage(finalCI, from: inputCI.extent) else {
-            return image
+        if let gammaFilter = CIFilter(name: "CIGammaAdjust") {
+            gammaFilter.setValue(working, forKey: kCIInputImageKey)
+            gammaFilter.setValue(gammaPower, forKey: "inputPower")
+            if let out = gammaFilter.outputImage { working = out }
         }
-        return outCG
+        if let vibFilter = CIFilter(name: "CIVibrance") {
+            vibFilter.setValue(working, forKey: kCIInputImageKey)
+            vibFilter.setValue(vibrance, forKey: "inputAmount")
+            if let out = vibFilter.outputImage { working = out }
+        }
+        if let colorFilter = CIFilter(name: "CIColorControls") {
+            colorFilter.setValue(working, forKey: kCIInputImageKey)
+            colorFilter.setValue(1.20, forKey: kCIInputSaturationKey)
+            colorFilter.setValue(1.02, forKey: kCIInputContrastKey)
+            colorFilter.setValue(0.0, forKey: kCIInputBrightnessKey)
+            if let out = colorFilter.outputImage { working = out }
+        }
+
+        let extent = CIImage(cgImage: image).extent
+        return ciContext.createCGImage(working, from: extent, format: .RGBA8, colorSpace: srgbSpace) ?? image
     }
 
     private static func averageLuminance(of image: CGImage) -> Double {
@@ -235,33 +242,10 @@ public enum PhoneMockupCompositor {
 
     private static func drawActiveDisplayGloss(in cg: CGContext, rect: CGRect, cornerRadius: CGFloat) {
         let clipPath = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        // Crisp illuminated edge inside bezel without milky screen washout.
         cg.saveGState()
         cg.addPath(clipPath)
-        cg.clip()
-
-        let space = CGColorSpaceCreateDeviceRGB()
-        if let gradient = CGGradient(
-            colorsSpace: space,
-            colors: [
-                NSColor(white: 1.0, alpha: 0.14).cgColor,
-                NSColor(white: 1.0, alpha: 0.03).cgColor,
-                NSColor(white: 1.0, alpha: 0.0).cgColor,
-            ] as CFArray,
-            locations: [0.0, 0.45, 1.0]
-        ) {
-            cg.drawLinearGradient(
-                gradient,
-                start: CGPoint(x: rect.minX, y: rect.maxY),
-                end: CGPoint(x: rect.maxX, y: rect.minY),
-                options: []
-            )
-        }
-        cg.restoreGState()
-
-        // Crisp illuminated edge inside bezel so screen boundaries always separate cleanly from dark Dock chrome.
-        cg.saveGState()
-        cg.addPath(clipPath)
-        cg.setStrokeColor(NSColor(white: 1.0, alpha: 0.22).cgColor)
+        cg.setStrokeColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24))
         cg.setLineWidth(1.5)
         cg.strokePath()
         cg.restoreGState()

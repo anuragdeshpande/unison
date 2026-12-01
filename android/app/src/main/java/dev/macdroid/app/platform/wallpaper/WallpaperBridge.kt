@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
 import dev.macdroid.core.connection.ConnectionManager
@@ -18,6 +19,7 @@ import dev.macdroid.core.connection.ConnectionState
 import dev.macdroid.core.protocol.Message
 import dev.macdroid.core.protocol.WallpaperUpdatedBody
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +45,10 @@ class WallpaperBridge(
 
     private val _latest = MutableStateFlow<WallpaperUpdatedBody?>(null)
     val latest: StateFlow<WallpaperUpdatedBody?> = _latest.asStateFlow()
+
+    private val customFile: File = File(context.filesDir, "custom_wallpaper.jpg")
+    private val _hasCustomWallpaper = MutableStateFlow(customFile.exists())
+    val hasCustomWallpaper: StateFlow<Boolean> = _hasCustomWallpaper.asStateFlow()
 
     private var started = false
     private val receiver = object : BroadcastReceiver() {
@@ -83,6 +89,30 @@ class WallpaperBridge(
         }
     }
 
+    fun setCustomWallpaper(uri: Uri) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val decoded = android.graphics.BitmapFactory.decodeStream(input) ?: return@runCatching
+                    val scaled = scaleBitmap(decoded, maxWidth = 360, maxHeight = 760)
+                    customFile.outputStream().use { out ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                    }
+                    _hasCustomWallpaper.value = true
+                    pushCurrentWallpaper()
+                }
+            }
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        scope.launch(Dispatchers.IO) {
+            if (customFile.exists()) customFile.delete()
+            _hasCustomWallpaper.value = false
+            pushCurrentWallpaper()
+        }
+    }
+
     fun pushCurrentWallpaper() {
         if (!_enabled.value) return
         val snapshot = captureWallpaperSnapshot() ?: return
@@ -100,16 +130,44 @@ class WallpaperBridge(
             }
         }.getOrNull()
 
-        val primaryHex = colors?.primaryColor?.toArgb()?.let(::toHex) ?: "#2B4C7E"
-        val secondaryHex = colors?.secondaryColor?.toArgb()?.let(::toHex)
-        val tertiaryHex = colors?.tertiaryColor?.toArgb()?.let(::toHex)
+        val systemAccent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { context.getColor(android.R.color.system_accent1_400) }.getOrNull()
+        } else {
+            null
+        }
+        val systemAccent2 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { context.getColor(android.R.color.system_accent2_400) }.getOrNull()
+        } else {
+            null
+        }
+        val systemAccent3 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { context.getColor(android.R.color.system_accent3_300) }.getOrNull()
+        } else {
+            null
+        }
 
-        val bitmap = readWallpaperBitmapSafely(wm)
-            ?: synthesizeGradientBitmap(colors, primaryHexInt = colors?.primaryColor?.toArgb() ?: 0xFF2B4C7E.toInt())
+        val primaryColor = systemAccent ?: colors?.primaryColor?.toArgb() ?: 0xFF2B6CB0.toInt()
+        val secondaryColor = systemAccent2 ?: colors?.secondaryColor?.toArgb()
+        val tertiaryColor = systemAccent3 ?: colors?.tertiaryColor?.toArgb()
 
-        val scaled = scaleBitmap(bitmap, maxWidth = 240, maxHeight = 520)
+        val primaryHex = toHex(primaryColor)
+        val secondaryHex = secondaryColor?.let(::toHex)
+        val tertiaryHex = tertiaryColor?.let(::toHex)
+
+        val customBmp = if (customFile.exists()) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(customFile.absolutePath) }.getOrNull()
+        } else {
+            null
+        }
+
+        val isLiveWallpaper = runCatching { wm.wallpaperInfo != null }.getOrDefault(false)
+        val bitmap = customBmp
+            ?: (if (!isLiveWallpaper) readWallpaperBitmapSafely(wm) else null)
+            ?: synthesizeGradientBitmap(colors, primaryHexInt = primaryColor, secondaryHexInt = secondaryColor, tertiaryHexInt = tertiaryColor)
+
+        val scaled = scaleBitmap(bitmap, maxWidth = 280, maxHeight = 600)
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 84, out)
         val jpegBytes = out.toByteArray()
         val digest = MessageDigest.getInstance("SHA-256").digest(jpegBytes)
             .joinToString("") { "%02x".format(it) }
@@ -128,7 +186,7 @@ class WallpaperBridge(
     }
 
     private fun readWallpaperBitmapSafely(wm: WallpaperManager): Bitmap? = try {
-        val drawable = wm.peekDrawable() ?: wm.drawable ?: return null
+        val drawable = wm.drawable ?: wm.peekDrawable() ?: return null
         val w = drawable.intrinsicWidth.coerceIn(120, 480)
         val h = drawable.intrinsicHeight.coerceIn(200, 960)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -142,17 +200,37 @@ class WallpaperBridge(
         null
     }
 
-    private fun synthesizeGradientBitmap(colors: WallpaperColors?, primaryHexInt: Int): Bitmap {
-        val w = 180
-        val h = 380
+    private fun synthesizeGradientBitmap(
+        colors: WallpaperColors?,
+        primaryHexInt: Int,
+        secondaryHexInt: Int? = null,
+        tertiaryHexInt: Int? = null,
+    ): Bitmap {
+        val w = 220
+        val h = 460
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val c1 = primaryHexInt
-        val c2 = colors?.secondaryColor?.toArgb() ?: 0xFF1A2238.toInt()
-        val paint = Paint().apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), c1, c2, Shader.TileMode.CLAMP)
+        val c2 = secondaryHexInt ?: colors?.secondaryColor?.toArgb() ?: 0xFF1A2238.toInt()
+        val c3 = tertiaryHexInt ?: colors?.tertiaryColor?.toArgb() ?: c1
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                intArrayOf(c1, c2, c3),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP,
+            )
         }
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.RadialGradient(
+                w * 0.72f, h * 0.28f, w * 0.85f,
+                intArrayOf((c3 and 0x00FFFFFF) or 0xAA000000.toInt(), (c1 and 0x00FFFFFF)),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glow)
         return bmp
     }
 

@@ -93,6 +93,11 @@ extension RelayExtensionController {
             sftpEntries: sftpEntries,
             sftpLoading: sftpLoading,
             sftpError: sftpError,
+            sftpSearchQuery: sftpSearchQuery,
+            sftpViewMode: sftpViewMode,
+            sftpSortField: sftpSortField,
+            sftpSortAscending: sftpSortAscending,
+            sftpFoldersFirst: sftpFoldersFirst,
             statusMessage: dockStatusNotice
         ))
         try writer.sendEvent(method: "set_dock_widget", payload: spec)
@@ -161,6 +166,18 @@ extension RelayExtensionController {
             }
             return true
         }
+        if actionId == "relay.dock.sftp.search" {
+            sftpSearchQuery = (value as? String) ?? ""
+            try await publishDockWidget()
+            return true
+        }
+        if actionId == "relay.dock.sftp.sort" {
+            if let raw = (value as? String), let field = RelayFilesSortField(rawValue: raw) {
+                sftpSortField = field
+                try await publishDockWidget()
+            }
+            return true
+        }
         return false
     }
 
@@ -208,6 +225,24 @@ extension RelayExtensionController {
             return true
         }
 
+        if actionId == "relay.dock.sftp.view_toggle" {
+            sftpViewMode = (sftpViewMode == .list) ? .grid : .list
+            try await publishDockWidget()
+            return true
+        }
+
+        if actionId == "relay.dock.sftp.sort_dir" {
+            sftpSortAscending.toggle()
+            try await publishDockWidget()
+            return true
+        }
+
+        if actionId == "relay.dock.sftp.folders_first" {
+            sftpFoldersFirst.toggle()
+            try await publishDockWidget()
+            return true
+        }
+
         if actionId.hasPrefix("relay.dock.sftp.") {
             let rest = String(actionId.dropFirst("relay.dock.sftp.".count))
             let parts = rest.split(separator: ".", maxSplits: 2).map(String.init)
@@ -246,8 +281,15 @@ extension RelayExtensionController {
 
         if actionId.hasPrefix("relay.dock.adb.") {
             let deviceId = String(actionId.dropFirst("relay.dock.adb.".count))
-            _ = try? await engine.execute(.openAdbSetup(target: .device(deviceId)))
-            dockStatusNotice = "Opened Wireless Debugging setup on phone."
+            if let entity = await engine.registry.entity(id: deviceId),
+               let adb = await entity.extensions.currentState.adb,
+               adb.wirelessDebugEnabled, adb.ip != nil, adb.connectPort != nil {
+                _ = try? await engine.execute(.pairAdb(deviceId: deviceId, ip: nil, pairingPort: nil, code: nil, connectPort: nil))
+                dockStatusNotice = "Connecting ADB to \(adb.ip ?? ""):\(adb.connectPort ?? 5555)…"
+            } else {
+                _ = try? await engine.execute(.openAdbSetup(target: .device(deviceId)))
+                dockStatusNotice = "Opened Wireless Debugging setup on phone."
+            }
             try await publishDockWidget()
             return true
         }

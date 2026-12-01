@@ -41,6 +41,11 @@ public actor RelayExtensionController {
     var sftpEntries: [SftpRemoteEntry] = []
     var sftpLoading: Bool = false
     var sftpError: String?
+    var sftpSearchQuery: String = ""
+    var sftpViewMode: RelayFilesViewMode = .list
+    var sftpSortField: RelayFilesSortField = .name
+    var sftpSortAscending: Bool = true
+    var sftpFoldersFirst: Bool = true
 
     public init(
         engine: RelayEngine,

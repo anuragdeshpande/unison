@@ -87,7 +87,12 @@ fun MainScreen(
         },
     ) { padding ->
         NavHost(tabs, startDestination = MainTab.Home.route, modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
-            composable(MainTab.Home.route) { HomeScreen(onPairAgain = onForget) }
+            composable(MainTab.Home.route) {
+                HomeScreen(
+                    onPairAgain = onForget,
+                    onOpenWirelessDebug = onOpenWirelessDebug,
+                )
+            }
             composable(MainTab.Clipboard.route) { ClipboardScreen() }
             composable(MainTab.Files.route) { FilesScreen() }
             composable(MainTab.Settings.route) {

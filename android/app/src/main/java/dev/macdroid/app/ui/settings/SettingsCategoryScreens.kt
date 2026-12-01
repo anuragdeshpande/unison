@@ -237,6 +237,13 @@ fun FeaturesExtensionsSettingsScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val appGraph = context.graph
     val wallpaperEnabled by appGraph.wallpaperBridge.enabled.collectAsStateWithLifecycle()
+    val hasCustomWallpaper by appGraph.wallpaperBridge.hasCustomWallpaper.collectAsStateWithLifecycle()
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            appGraph.wallpaperBridge.setCustomWallpaper(uri)
+            Toast.makeText(context, "Updated Mac mockup wallpaper", Toast.LENGTH_SHORT).show()
+        }
+    }
     val callsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val canAskAgain = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CALL_PHONE)
         if (!granted && !canAskAgain) context.openAppSettings()
@@ -294,6 +301,23 @@ fun FeaturesExtensionsSettingsScreen(
                 leadingContent = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
                 trailingContent = { Switch(checked = wallpaperEnabled, onCheckedChange = appGraph.wallpaperBridge::setEnabled) },
             )
+        }
+        if (wallpaperEnabled) {
+            item {
+                ListItem(
+                    headlineContent = { Text("Mac mockup wallpaper source") },
+                    supportingContent = { Text(if (hasCustomWallpaper) "Custom image selected" else "Automatic (system / live theme palette)") },
+                    leadingContent = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
+                    trailingContent = {
+                        if (hasCustomWallpaper) {
+                            TextButton(onClick = { appGraph.wallpaperBridge.clearCustomWallpaper() }) {
+                                Text("Reset")
+                            }
+                        }
+                    },
+                    modifier = Modifier.clickable { wallpaperPicker.launch("image/*") },
+                )
+            }
         }
         item { SftpSettingsItems(appGraph = appGraph) }
     }
