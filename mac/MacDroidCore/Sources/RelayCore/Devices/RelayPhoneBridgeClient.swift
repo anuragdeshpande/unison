@@ -256,6 +256,57 @@ public actor RelayPhoneBridgeClient {
         return (true, "Synced live wallpaper from connected phone via ADB.")
     }
 
+    public func capturePhoneScreenshot(to destinationFolder: URL) async -> (savedPath: String?, pngData: Data?, message: String) {
+        guard let adbBin = Self.resolveAdbBinary() else {
+            return (nil, nil, "ADB unavailable on Mac. Enable Wireless Debugging to grab screenshots.")
+        }
+        let devicesOut = await Self.runAdb(binary: adbBin, arguments: ["devices"])
+        var serial = devicesOut
+            .split(whereSeparator: \.isNewline)
+            .dropFirst()
+            .compactMap { line -> String? in
+                let parts = line.split(whereSeparator: \.isWhitespace)
+                guard parts.count >= 2, parts[1] == "device" else { return nil }
+                return String(parts[0])
+            }
+            .first
+
+        if serial == nil, let host = adb?.ip, !host.isEmpty {
+            let port = adb?.connectPort ?? 5555
+            _ = await Self.runAdb(binary: adbBin, arguments: ["connect", "\(host):\(port)"])
+            let recheck = await Self.runAdb(binary: adbBin, arguments: ["devices"])
+            serial = recheck
+                .split(whereSeparator: \.isNewline)
+                .dropFirst()
+                .compactMap { line -> String? in
+                    let parts = line.split(whereSeparator: \.isWhitespace)
+                    guard parts.count >= 2, parts[1] == "device" else { return nil }
+                    return String(parts[0])
+                }
+                .first
+        }
+
+        guard let connectedSerial = serial else {
+            return (nil, nil, "Connect ADB / Wireless Debugging first to grab a phone screenshot.")
+        }
+
+        let pngData = await Self.runAdbData(binary: adbBin, arguments: ["-s", connectedSerial, "exec-out", "screencap", "-p"])
+        guard pngData.count > 64 else {
+            return (nil, nil, "Screenshot returned empty image from device.")
+        }
+        try? FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let fileName = "Phone-Screenshot-\(formatter.string(from: Date())).png"
+        let destURL = destinationFolder.appending(path: fileName)
+        do {
+            try pngData.write(to: destURL, options: .atomic)
+            return (destURL.path(percentEncoded: false), pngData, "Saved \(fileName) to \(destinationFolder.lastPathComponent).")
+        } catch {
+            return (nil, nil, "Failed saving screenshot: \(error.localizedDescription)")
+        }
+    }
+
     public func setSftpEnabled(_ enable: Bool) async {
         try? await send(.sftpControl(SftpControl(enable: enable)))
     }

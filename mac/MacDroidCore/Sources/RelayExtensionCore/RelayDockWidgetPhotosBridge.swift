@@ -246,6 +246,48 @@ extension RelayExtensionController {
         }
     }
 
+    func downloadDockPhoto(deviceId: String, photoId: String) async {
+        touchPhotoCacheActivity()
+        guard let entity = await engine.registry.entity(id: deviceId) else { return }
+        let policy = await entity.record.policy
+        let destRoot = (policy.receiveFolderPath?.isEmpty == false)
+            ? URL(fileURLWithPath: policy.receiveFolderPath!, isDirectory: true)
+            : URL(fileURLWithPath: NSHomeDirectory() + "/Downloads", isDirectory: true)
+
+        var sourceURL: URL?
+        switch await entity.photos.fetchFile(photoId, toCache: true) {
+        case .success(let url):
+            sourceURL = url
+        case .failure:
+            if let orig = await entity.photos.cachedOriginalURL(for: photoId) {
+                sourceURL = orig
+            } else {
+                sourceURL = await entity.photos.cachedThumbnailURL(for: photoId)
+            }
+        }
+        guard let src = sourceURL else {
+            dockStatusNotice = "Could not download photo from phone."
+            return
+        }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: destRoot, withIntermediateDirectories: true)
+        let items = await entity.photos.state.items
+        let rawName = items.first(where: { $0.id == photoId })?.name ?? src.lastPathComponent
+        let baseName = rawName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "photo-\(photoId).jpg" : rawName
+        var destURL = destRoot.appending(path: baseName)
+        if fm.fileExists(atPath: destURL.path(percentEncoded: false)) {
+            let stem = destURL.deletingPathExtension().lastPathComponent
+            let ext = destURL.pathExtension
+            destURL = destRoot.appending(path: "\(stem)-\(Int(Date().timeIntervalSince1970))\(ext.isEmpty ? ".jpg" : ".\(ext)")")
+        }
+        do {
+            try fm.copyItem(at: src, to: destURL)
+            dockStatusNotice = "Saved \(destURL.lastPathComponent) to \(destRoot.lastPathComponent)."
+        } catch {
+            dockStatusNotice = "Download failed: \(error.localizedDescription)"
+        }
+    }
+
     private func ensureNamedDragAlias(photoId: String, name: String, sourceURL: URL) -> String? {
         let fm = FileManager.default
         let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory

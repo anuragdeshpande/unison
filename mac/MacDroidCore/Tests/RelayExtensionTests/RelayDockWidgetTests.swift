@@ -137,11 +137,13 @@ final class RelayDockWidgetTests: XCTestCase {
         XCTAssertTrue(specJSON.contains("relay_dock_square_mockup_phone-b"))
         XCTAssertTrue(specJSON.contains("relay_dock_hover_phone_mockup"))
         XCTAssertTrue(specJSON.contains("\"dock_surface_layout\""))
+        XCTAssertTrue(specJSON.contains("\"phone_control_center\""))
         XCTAssertFalse(specJSON.contains("\"scroll_container\""))
+        XCTAssertTrue(specJSON.contains("\"media_player\""))
         XCTAssertTrue(specJSON.contains("Nightcall"))
 
         // Trigger Mirror, Ring, Media, Clipboard, Photos on phone-b — must NEVER leak into Settings statusNotice
-        for action in ["relay.dock.mirror.phone-b", "relay.dock.ring.phone-b", "relay.dock.media.next.phone-b", "relay.dock.photos.phone-b"] {
+        for action in ["relay.dock.mirror.phone-b", "relay.dock.ring.phone-b", "relay.dock.media.phone-b.next_track", "relay.dock.photos.phone-b"] {
             let data = try JSONSerialization.data(withJSONObject: ["name": "button_clicked", "action_id": action])
             try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "button_clicked", payloadData: data))
         }
@@ -151,6 +153,7 @@ final class RelayDockWidgetTests: XCTestCase {
         let photosPayloadJSON = String(data: try JSONSerialization.data(withJSONObject: latestDockFrames.last?["payload"] ?? [:]), encoding: .utf8) ?? ""
         XCTAssertFalse(photosPayloadJSON.contains("Photos opened."))
         XCTAssertFalse(photosPayloadJSON.contains("\"Gallery\""))
+        XCTAssertTrue(photosPayloadJSON.contains("\"default_header_condensed\":true"))
 
         let clipForm = try JSONSerialization.data(withJSONObject: [
             "name": "form_submitted", "form_id": "relay.dock.clipboard.phone-b", "action_id": "relay.dock.clipboard.phone-b", "values": ["text": "hello phone-b"],
@@ -302,6 +305,7 @@ final class RelayDockWidgetTests: XCTestCase {
         let specJSON = String(data: try JSONSerialization.data(withJSONObject: spec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
         XCTAssertTrue(specJSON.contains("\"photo_grid\""))
         XCTAssertTrue(specJSON.contains("relay.dock.photo.open.pixel-11.p1"))
+        XCTAssertTrue(specJSON.contains("relay.dock.photo.download.pixel-11.p1"))
         XCTAssertTrue(specJSON.contains(dragURL.path(percentEncoded: false)))
 
         // 4. Modern mockup repo credit included in Relay extension metadata & Load More photo button renders when photosHasMore
@@ -406,9 +410,29 @@ final class RelayDockWidgetTests: XCTestCase {
         let gridFilesJSON = String(data: try JSONSerialization.data(withJSONObject: gridFilesSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
         XCTAssertTrue(gridFilesJSON.contains("relay_dock_header_status_row"))
         XCTAssertFalse(gridFilesJSON.contains("relay_dock_header_phone_with_states"))
+        XCTAssertTrue(gridFilesJSON.contains("\"default_header_condensed\":true"))
         XCTAssertTrue(gridFilesJSON.contains("\"file_browser\""))
+        XCTAssertTrue(gridFilesJSON.contains("\"panes\""))
         XCTAssertTrue(gridFilesJSON.contains("\"default_columns\":3"))
         XCTAssertTrue(gridFilesJSON.contains("\"can_go_back\":true"))
         XCTAssertTrue(gridFilesJSON.contains("relay.dock.sftp.cd.pixel-11."))
+        XCTAssertTrue(gridFilesJSON.contains("relay.dock.sftp.copy.pixel-11."))
+        XCTAssertTrue(gridFilesJSON.contains("relay.dock.sftp.move.pixel-11."))
+
+        // 7. Home omits media player when stopped/paused and physical mirror sizing preserves 1:1 physical scale
+        XCTAssertFalse(phoneTabJSON.contains("\"media_player\""))
+        XCTAssertTrue(phoneTabJSON.contains("relay.dock.screenshot.pixel-11"))
+        XCTAssertFalse(phoneTabJSON.contains("\"default_header_condensed\":true"))
+
+        let physicalXL = RelayMirrorWindowSizing.physicalWindowSize(
+            model: "Pixel 11 Pro XL",
+            platform: .android,
+            aspect: CGSize(width: 1344, height: 2992),
+            screenFrame: CGRect(x: 0, y: 0, width: 1728, height: 1080),
+            screenPhysicalSizeMm: CGSize(width: 344, height: 222)
+        )
+        XCTAssertGreaterThan(physicalXL.width, 360)
+        XCTAssertLessThan(physicalXL.width, 410)
+        XCTAssertLessThanOrEqual(physicalXL.height, 1080 * 0.88 + 1)
     }
 }

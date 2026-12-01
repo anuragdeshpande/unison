@@ -70,6 +70,20 @@ public enum RelayFilesViewMode: String, Codable, Equatable, CaseIterable, Sendab
     }
 }
 
+public struct RelayMacFileEntry: Equatable, Sendable {
+    public let name: String
+    public let path: String
+    public let isDirectory: Bool
+    public let size: Int64
+
+    public init(name: String, path: String, isDirectory: Bool, size: Int64) {
+        self.name = name
+        self.path = path
+        self.isDirectory = isDirectory
+        self.size = size
+    }
+}
+
 public enum RelayFilesSortField: String, Codable, Equatable, CaseIterable, Sendable {
     case name
     case size

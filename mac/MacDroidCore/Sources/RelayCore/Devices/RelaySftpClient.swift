@@ -37,8 +37,10 @@ public enum RelaySftpClient {
     private static let sshFxpOpen: UInt8 = 3
     private static let sshFxpClose: UInt8 = 4
     private static let sshFxpRead: UInt8 = 5
+    private static let sshFxpWrite: UInt8 = 6
     private static let sshFxpOpendir: UInt8 = 11
     private static let sshFxpReaddir: UInt8 = 12
+    private static let sshFxpRemove: UInt8 = 13
     private static let sshFxpStatus: UInt8 = 101
     private static let sshFxpHandle: UInt8 = 102
     private static let sshFxpData: UInt8 = 103
@@ -46,6 +48,9 @@ public enum RelaySftpClient {
     private static let sshFxeOk: Int = 0
     private static let sshFxeEof: Int = 1
     private static let sshFxfRead: UInt32 = 0x0000_0001
+    private static let sshFxfWrite: UInt32 = 0x0000_0002
+    private static let sshFxfCreat: UInt32 = 0x0000_0008
+    private static let sshFxfTrunc: UInt32 = 0x0000_0010
 
     public static func listDirectory(host: String, port: Int, path: String) async throws -> [SftpRemoteEntry] {
         try await runSession(host: host, port: port) { fd in
@@ -95,6 +100,41 @@ public enum RelaySftpClient {
                 offset += UInt64(data.count)
             }
             return destURL
+        }
+    }
+
+    public static func uploadFile(host: String, port: Int, localURL: URL, remoteDirectory: String) async throws -> String {
+        let data = try Data(contentsOf: localURL)
+        return try await runSession(host: host, port: port) { fd in
+            try sendInit(fd: fd)
+            let normDir = normalizeRemotePath(remoteDirectory)
+            let remotePath = normDir == "/" ? "/\(localURL.lastPathComponent)" : "\(normDir)/\(localURL.lastPathComponent)"
+            let handle = try openFileForWrite(fd: fd, path: remotePath, reqId: 2)
+            defer { try? closeHandle(fd: fd, handle: handle, reqId: 9999) }
+
+            var offset: UInt64 = 0
+            var reqId: UInt32 = 3
+            let chunkSize = 128 * 1024
+            while Int(offset) < data.count {
+                let start = Int(offset)
+                let end = min(start + chunkSize, data.count)
+                try writeChunk(fd: fd, handle: handle, offset: offset, data: data[start..<end], reqId: reqId)
+                reqId += 1
+                offset = UInt64(end)
+            }
+            return remotePath
+        }
+    }
+
+    public static func removeFile(host: String, port: Int, remotePath: String) async throws {
+        try await runSession(host: host, port: port) { fd in
+            try sendInit(fd: fd)
+            let normalized = normalizeRemotePath(remotePath)
+            var payload = Data([sshFxpRemove])
+            appendUInt32(&payload, 2)
+            appendString(&payload, normalized)
+            try writeFrame(fd: fd, payload: payload)
+            try expectStatusOK(fd: fd)
         }
     }
 
@@ -188,6 +228,40 @@ public enum RelaySftpClient {
         appendUInt32(&payload, 0) // attrs flags = 0
         try writeFrame(fd: fd, payload: payload)
         return try expectHandle(fd: fd)
+    }
+
+    private static func openFileForWrite(fd: Int32, path: String, reqId: UInt32) throws -> String {
+        var payload = Data([sshFxpOpen])
+        appendUInt32(&payload, reqId)
+        appendString(&payload, path)
+        appendUInt32(&payload, sshFxfWrite | sshFxfCreat | sshFxfTrunc)
+        appendUInt32(&payload, 0)
+        try writeFrame(fd: fd, payload: payload)
+        return try expectHandle(fd: fd)
+    }
+
+    private static func writeChunk(fd: Int32, handle: String, offset: UInt64, data: Data.SubSequence, reqId: UInt32) throws {
+        var payload = Data([sshFxpWrite])
+        appendUInt32(&payload, reqId)
+        appendString(&payload, handle)
+        appendUInt64(&payload, offset)
+        appendUInt32(&payload, UInt32(data.count))
+        payload.append(contentsOf: data)
+        try writeFrame(fd: fd, payload: payload)
+        try expectStatusOK(fd: fd)
+    }
+
+    private static func expectStatusOK(fd: Int32) throws {
+        let resp = try readFrame(fd: fd)
+        guard !resp.isEmpty, resp[0] == sshFxpStatus else {
+            throw RelaySftpError.protocolError("Expected STATUS response")
+        }
+        var idx = 1
+        _ = try readUInt32(resp, at: &idx)
+        let (code, msg) = try readStatusTail(resp, at: &idx)
+        guard code == sshFxeOk else {
+            throw RelaySftpError.remoteStatus(code, msg)
+        }
     }
 
     private static func readDirBatch(fd: Int32, handle: String, dirPath: String, reqId: UInt32) throws -> [SftpRemoteEntry] {

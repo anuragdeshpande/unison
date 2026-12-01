@@ -100,6 +100,12 @@ extension RelayExtensionController {
             sftpSortField: sftpSortField,
             sftpSortAscending: sftpSortAscending,
             sftpFoldersFirst: sftpFoldersFirst,
+            macCurrentPath: macCurrentPath,
+            macRootLabel: URL(fileURLWithPath: macCurrentPath).lastPathComponent,
+            macCanGoBack: macCanGoBackComputed,
+            macEntries: macEntries,
+            macLoading: macLoading,
+            macError: macError,
             statusMessage: dockStatusNotice
         ))
         if let encoded = try? JSONSerialization.data(withJSONObject: spec, options: [.sortedKeys]) {
@@ -159,7 +165,10 @@ extension RelayExtensionController {
                 if tab == .photos {
                     Task { await self.triggerPhotosWarmupForActiveDevice() }
                 } else if tab == .files && activeFilesSubTab == .folders {
-                    Task { await self.refreshSftpDirectoryIfActive() }
+                    Task {
+                        await self.refreshSftpDirectoryIfActive()
+                        await self.refreshMacDirectoryIfActive()
+                    }
                 }
             }
             return true
@@ -170,7 +179,10 @@ extension RelayExtensionController {
                 dockStatusNotice = nil
                 try await publishDockWidget()
                 if sub == .folders {
-                    Task { await self.refreshSftpDirectoryIfActive() }
+                    Task {
+                        await self.refreshSftpDirectoryIfActive()
+                        await self.refreshMacDirectoryIfActive()
+                    }
                 }
             }
             return true
@@ -183,6 +195,15 @@ extension RelayExtensionController {
         if actionId == "relay.dock.sftp.sort" {
             if let raw = (value as? String), let field = RelayFilesSortField(rawValue: raw) {
                 sftpSortField = field
+                try await publishDockWidget()
+            }
+            return true
+        }
+        if actionId.hasPrefix("relay.dock.media.") && actionId.hasSuffix(".seek") {
+            let trimmed = String(actionId.dropFirst("relay.dock.media.".count).dropLast(".seek".count))
+            if !trimmed.isEmpty, let seconds = (value as? Double) ?? (value as? NSNumber)?.doubleValue {
+                let ms = Int64(max(0, seconds) * 1000.0)
+                _ = try? await engine.execute(.mediaCommand(target: .device(trimmed), command: .seek, positionMs: ms))
                 try await publishDockWidget()
             }
             return true
@@ -234,6 +255,12 @@ extension RelayExtensionController {
             return true
         }
 
+        if actionId.hasPrefix("relay.dock.screenshot.") {
+            let deviceId = String(actionId.dropFirst("relay.dock.screenshot.".count))
+            await grabPhoneScreenshot(deviceId: deviceId)
+            return true
+        }
+
         if actionId == "relay.dock.sftp.view_toggle" {
             sftpViewMode = (sftpViewMode == .list) ? .grid : .list
             try await publishDockWidget()
@@ -282,8 +309,42 @@ extension RelayExtensionController {
                 if parts.count == 3, let targetPath = RelayDockWidgetBuilder.decodeSftpActionPath(parts[2]) {
                     await pullSftpFile(deviceId: deviceId, remotePath: targetPath)
                 }
+            case "copy":
+                if parts.count == 3, let targetPath = RelayDockWidgetBuilder.decodeSftpActionPath(parts[2]) {
+                    await transferSftpFileToMac(deviceId: deviceId, remotePath: targetPath, move: false)
+                }
+            case "move":
+                if parts.count == 3, let targetPath = RelayDockWidgetBuilder.decodeSftpActionPath(parts[2]) {
+                    await transferSftpFileToMac(deviceId: deviceId, remotePath: targetPath, move: true)
+                }
             default:
                 break
+            }
+            return true
+        }
+
+        if actionId == "relay.dock.macfile.refresh" {
+            await loadMacDirectory(path: macCurrentPath)
+            return true
+        }
+        if actionId == "relay.dock.macfile.up" {
+            let parent = URL(fileURLWithPath: macCurrentPath, isDirectory: true).deletingLastPathComponent().path(percentEncoded: false)
+            await loadMacDirectory(path: parent)
+            return true
+        }
+        if actionId.hasPrefix("relay.dock.macfile.cd.") {
+            let token = String(actionId.dropFirst("relay.dock.macfile.cd.".count))
+            if let targetPath = RelayDockWidgetBuilder.decodeSftpActionPath(token) {
+                await loadMacDirectory(path: targetPath)
+            }
+            return true
+        }
+        if actionId.hasPrefix("relay.dock.macfile.copy.") || actionId.hasPrefix("relay.dock.macfile.move.") {
+            let isMove = actionId.hasPrefix("relay.dock.macfile.move.")
+            let prefix = isMove ? "relay.dock.macfile.move." : "relay.dock.macfile.copy."
+            let parts = String(actionId.dropFirst(prefix.count)).split(separator: ".", maxSplits: 1).map(String.init)
+            if parts.count == 2, let localPath = RelayDockWidgetBuilder.decodeSftpActionPath(parts[1]) {
+                await transferMacFileToPhone(deviceId: parts[0], localPath: localPath, move: isMove)
             }
             return true
         }
@@ -333,6 +394,16 @@ extension RelayExtensionController {
         if actionId.hasPrefix("relay.dock.photos.more.") {
             let deviceId = String(actionId.dropFirst("relay.dock.photos.more.".count))
             await loadMoreDockPhotos(deviceId: deviceId)
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.photo.download.") {
+            let rest = String(actionId.dropFirst("relay.dock.photo.download.".count))
+            let parts = rest.split(separator: ".", maxSplits: 1).map(String.init)
+            if parts.count == 2 {
+                await downloadDockPhoto(deviceId: parts[0], photoId: parts[1])
+                try await publishDockWidget()
+            }
             return true
         }
 
@@ -387,13 +458,22 @@ extension RelayExtensionController {
             let rest = String(actionId.dropFirst("relay.dock.media.".count))
             let parts = rest.split(separator: ".", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return true }
-            let cmdName = parts[0]
-            let deviceId = parts[1]
+            // Support both legacy "cmd.deviceId" and SDUIMediaPlayerView's "<deviceId>.<suffix>" actionPrefix convention.
+            let knownLegacy = Set(["previous", "next", "toggle"])
+            let deviceId: String
+            let cmdName: String
+            if knownLegacy.contains(parts[0]) {
+                cmdName = parts[0]
+                deviceId = parts[1]
+            } else {
+                deviceId = parts[0]
+                cmdName = parts[1]
+            }
             let kind: MediaCommandKind?
             switch cmdName {
-            case "previous": kind = .previous
-            case "next": kind = .next
-            case "toggle":
+            case "previous", "previous_track": kind = .previous
+            case "next", "next_track": kind = .next
+            case "toggle", "toggle_play_pause":
                 let entity = await engine.registry.entity(id: deviceId)
                 let playing = await entity?.extras.state.media.playing ?? false
                 kind = playing ? .pause : .play
@@ -401,7 +481,6 @@ extension RelayExtensionController {
             }
             if let kind {
                 _ = try? await engine.execute(.mediaCommand(target: .device(deviceId), command: kind, positionMs: nil))
-                dockStatusNotice = "Media \(kind.rawValue) sent."
                 try await publishDockWidget()
             }
             return true

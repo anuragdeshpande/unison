@@ -29,35 +29,26 @@ extension RelayDockWidgetBuilder {
     }
 
     private static func buildPhoneTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {
+        var controlPayload: [String: Any] = [
+            "device_name": device.displayName,
+            "is_connected": device.connected,
+            "is_mirroring": device.isMirroring,
+            "is_ringing": device.isRinging,
+            "mirror_action_id": "relay.dock.mirror.\(device.id)",
+            "ring_action_id": "relay.dock.ring.\(device.id)",
+            "dial_action_id": "relay.dock.dial.\(device.id)",
+            "screenshot_action_id": "relay.dock.screenshot.\(device.id)",
+            "capture_photo_action_id": "relay.dock.capture.\(device.id)",
+        ]
+        if let composite = snapshot.compositedMockupPath, !composite.isEmpty {
+            controlPayload["mockup_image_path"] = composite
+        }
+
         var nodes: [[String: Any]] = [
             [
-                "type": "button_group",
-                "id": "relay_dock_phone_actions",
-                "buttons": [
-                    [
-                        "id": "relay_dock_act_mirror",
-                        "title": device.isMirroring ? "Stop Mirror" : "Mirror",
-                        "icon": "rectangle.inset.filled.and.person.filled",
-                        "action_id": "relay.dock.mirror.\(device.id)",
-                        "style": "prominent",
-                    ],
-                    [
-                        "id": "relay_dock_act_ring",
-                        "title": device.isRinging ? "Stop Ring" : "Ring",
-                        "icon": "bell.and.waves.left.and.right",
-                        "action_id": "relay.dock.ring.\(device.id)",
-                        "style": "secondary",
-                    ],
-                    [
-                        "id": "relay_dock_act_capture",
-                        "title": "Snap",
-                        "icon": "camera.viewfinder",
-                        "action_id": "relay.dock.capture.\(device.id)",
-                        "style": "secondary",
-                    ],
-                ],
-                "spacing": 8.0,
-                "alignment": "leading",
+                "type": "phone_control_center",
+                "id": "relay_dock_control_center_\(device.id)",
+                "payload": controlPayload,
             ],
         ]
 
@@ -88,41 +79,37 @@ extension RelayDockWidgetBuilder {
             ])
         }
 
-        nodes.append([
-            "type": "form",
-            "id": "relay_dock_dial_form_\(device.id)",
-            "submit_action_id": "relay.dock.dial.\(device.id)",
-            "submit_button_title": "Call",
-            "fields": [[
-                "type": "textField",
-                "id": "number",
-                "label": "Call Number",
-                "placeholder": "Phone number…",
-                "is_secure": false,
-                "is_required": true,
-            ]],
-        ])
-
-        if let extras = snapshot.activeExtras, extras.supportsMedia || extras.media.active {
-            let track = [extras.media.title, extras.media.artist].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        if let extras = snapshot.activeExtras, extras.media.active, extras.media.playing == true {
+            let durationSec = max(0.0, Double(extras.media.durationMs ?? 0) / 1000.0)
+            let elapsedSec = max(0.0, Double(extras.media.positionMs ?? 0) / 1000.0)
+            let rawTitle = extras.media.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let mediaSpeed = extras.media.speed ?? 1.0
+            let mediaPayload: [String: Any] = [
+                "title": rawTitle.isEmpty ? "Playing on \(device.displayName)" : rawTitle,
+                "artist": extras.media.artist ?? "",
+                "source_app_name": extras.media.appName ?? "",
+                "source_bundle_id": extras.media.packageName ?? "",
+                "is_playing": true,
+                "is_live_stream": durationSec <= 0,
+                "duration": durationSec,
+                "elapsed_time": elapsedSec,
+                "playback_rate": mediaSpeed > 0 ? mediaSpeed : 1.0,
+                "supports_seek": extras.media.canSeek ?? false,
+                "supports_queue": false,
+                "supports_playlists": false,
+                "supports_like": false,
+                "supports_dislike": false,
+                "supports_mute": false,
+                "supports_shuffle": false,
+                "supports_repeat": false,
+                "supports_volume": false,
+                "compact_mode": true,
+                "action_prefix": "relay.dock.media.\(device.id)",
+            ]
             nodes.append([
-                "type": "metric_row",
-                "id": "relay_dock_media_row",
-                "label": track.isEmpty ? "Phone Media" : track,
-                "value_text": (extras.media.playing == true) ? "Playing" : "Paused",
-                "icon": "music.note",
-                "trailing_nodes": [[String: Any]](),
-            ])
-            nodes.append([
-                "type": "button_group",
-                "id": "relay_dock_media_btns",
-                "buttons": [
-                    ["id": "relay_media_prev", "title": "Prev", "icon": "backward.fill", "action_id": "relay.dock.media.previous.\(device.id)", "style": "secondary"],
-                    ["id": "relay_media_toggle", "title": (extras.media.playing == true) ? "Pause" : "Play", "icon": "playpause.fill", "action_id": "relay.dock.media.toggle.\(device.id)", "style": "secondary"],
-                    ["id": "relay_media_next", "title": "Next", "icon": "forward.fill", "action_id": "relay.dock.media.next.\(device.id)", "style": "secondary"],
-                ],
-                "spacing": 8.0,
-                "alignment": "leading",
+                "type": "media_player",
+                "id": "relay_dock_native_media_\(device.id)",
+                "payload": mediaPayload,
             ])
         }
 
@@ -225,25 +212,17 @@ extension RelayDockWidgetBuilder {
 
     private static func buildFilesFoldersSubTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {
         let sftp = snapshot.extensionsState?.sftp
+        let sftpEnabled = (sftp?.enabled == true)
+        let sftpReadOnly = sftp?.readOnly ?? true
 
-        guard let sftp, sftp.enabled else {
-            return [[
-                "type": "callout",
-                "id": "relay_dock_sftp_disabled_hint",
-                "message": "SFTP is off. Click SFTP in the phone header to connect and browse folders on \(device.displayName).",
-                "icon": "folder.badge.questionmark",
-                "tone": "neutral",
-            ]]
-        }
-
-        let entriesPayload: [[String: Any]] = snapshot.sftpEntries.prefix(200).map { entry in
+        let phoneEntries: [[String: Any]] = snapshot.sftpEntries.prefix(200).map { entry in
             let encodedPath = encodeSftpActionPath(entry.path)
             let actionId = entry.isDirectory
                 ? "relay.dock.sftp.cd.\(device.id).\(encodedPath)"
                 : "relay.dock.sftp.get.\(device.id).\(encodedPath)"
             let ext = URL(fileURLWithPath: entry.name).pathExtension.lowercased()
             let kind = entry.isDirectory ? "Folder" : (ext.isEmpty ? "File" : ext.uppercased())
-            return [
+            var dict: [String: Any] = [
                 "id": "sftp_\(encodedPath)",
                 "name": entry.name,
                 "path": entry.path,
@@ -252,11 +231,81 @@ extension RelayDockWidgetBuilder {
                 "kind": kind,
                 "action_id": actionId,
             ]
+            if !entry.isDirectory {
+                dict["copy_action_id"] = "relay.dock.sftp.copy.\(device.id).\(encodedPath)"
+                dict["copy_tooltip"] = "Copy to Mac"
+                if !sftpReadOnly {
+                    dict["move_action_id"] = "relay.dock.sftp.move.\(device.id).\(encodedPath)"
+                    dict["move_tooltip"] = "Move to Mac"
+                }
+            }
+            return dict
+        }
+
+        var phonePane: [String: Any] = [
+            "id": "phone",
+            "title": "Phone",
+            "icon": "smartphone",
+            "current_path": snapshot.sftpCurrentPath,
+            "root_label": sftp?.rootLabel ?? "Phone Storage",
+            "can_go_back": snapshot.sftpCurrentPath != "/",
+            "back_action_id": "relay.dock.sftp.up.\(device.id)",
+            "refresh_action_id": "relay.dock.sftp.refresh.\(device.id)",
+            "is_loading": snapshot.sftpLoading,
+            "empty_message": "Folder is empty.",
+            "entries": phoneEntries,
+        ]
+        if !sftpEnabled {
+            phonePane["error_message"] = "SFTP is off. Tap SFTP in the phone header to browse \(device.displayName)."
+        } else if let err = snapshot.sftpError, !err.isEmpty {
+            phonePane["error_message"] = err
+        }
+
+        let macEntries: [[String: Any]] = snapshot.macEntries.prefix(200).map { entry in
+            let encoded = encodeSftpActionPath(entry.path)
+            let actionId = entry.isDirectory
+                ? "relay.dock.macfile.cd.\(encoded)"
+                : "relay.dock.macfile.copy.\(device.id).\(encoded)"
+            let ext = URL(fileURLWithPath: entry.name).pathExtension.lowercased()
+            let kind = entry.isDirectory ? "Folder" : (ext.isEmpty ? "File" : ext.uppercased())
+            var dict: [String: Any] = [
+                "id": "mac_\(encoded)",
+                "name": entry.name,
+                "path": entry.path,
+                "is_directory": entry.isDirectory,
+                "size_bytes": entry.size,
+                "kind": kind,
+                "action_id": actionId,
+            ]
+            if !entry.isDirectory {
+                dict["copy_action_id"] = "relay.dock.macfile.copy.\(device.id).\(encoded)"
+                dict["copy_tooltip"] = "Copy to Phone"
+                dict["move_action_id"] = "relay.dock.macfile.move.\(device.id).\(encoded)"
+                dict["move_tooltip"] = "Move to Phone"
+            }
+            return dict
+        }
+
+        var macPane: [String: Any] = [
+            "id": "mac",
+            "title": "Mac",
+            "icon": "laptopcomputer",
+            "current_path": snapshot.macCurrentPath,
+            "root_label": snapshot.macRootLabel,
+            "can_go_back": snapshot.macCanGoBack,
+            "back_action_id": "relay.dock.macfile.up",
+            "refresh_action_id": "relay.dock.macfile.refresh",
+            "is_loading": snapshot.macLoading,
+            "empty_message": "Folder is empty.",
+            "entries": macEntries,
+        ]
+        if let err = snapshot.macError, !err.isEmpty {
+            macPane["error_message"] = err
         }
 
         var payload: [String: Any] = [
             "current_path": snapshot.sftpCurrentPath,
-            "root_label": sftp.rootLabel,
+            "root_label": sftp?.rootLabel ?? "Phone Storage",
             "can_go_back": snapshot.sftpCurrentPath != "/",
             "back_action_id": "relay.dock.sftp.up.\(device.id)",
             "refresh_action_id": "relay.dock.sftp.refresh.\(device.id)",
@@ -264,7 +313,8 @@ extension RelayDockWidgetBuilder {
             "empty_message": "Folder is empty.",
             "default_view_mode": snapshot.sftpViewMode.rawValue,
             "default_columns": 3,
-            "entries": entriesPayload,
+            "entries": phoneEntries,
+            "panes": [phonePane, macPane],
         ]
         if let err = snapshot.sftpError, !err.isEmpty {
             payload["error_message"] = err
@@ -359,6 +409,7 @@ extension RelayDockWidgetBuilder {
                         "thumbnail_path": tile.thumbnailPath,
                         "title": tile.name,
                         "action_id": "relay.dock.photo.open.\(device.id).\(tile.id)",
+                        "download_action_id": "relay.dock.photo.download.\(device.id).\(tile.id)",
                     ]
                     if let dragPath = tile.dragFilePath {
                         dict["drag_file_path"] = dragPath

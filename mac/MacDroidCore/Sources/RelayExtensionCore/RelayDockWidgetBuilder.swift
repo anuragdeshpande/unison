@@ -47,6 +47,12 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
     public let sftpSortField: RelayFilesSortField
     public let sftpSortAscending: Bool
     public let sftpFoldersFirst: Bool
+    public let macCurrentPath: String
+    public let macRootLabel: String
+    public let macCanGoBack: Bool
+    public let macEntries: [RelayMacFileEntry]
+    public let macLoading: Bool
+    public let macError: String?
     public let statusMessage: String?
 
     public init(
@@ -78,6 +84,12 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         sftpSortField: RelayFilesSortField = .name,
         sftpSortAscending: Bool = true,
         sftpFoldersFirst: Bool = true,
+        macCurrentPath: String = NSHomeDirectory() + "/Downloads",
+        macRootLabel: String = "Mac",
+        macCanGoBack: Bool = false,
+        macEntries: [RelayMacFileEntry] = [],
+        macLoading: Bool = false,
+        macError: String? = nil,
         statusMessage: String? = nil
     ) {
         self.isEnabled = isEnabled
@@ -108,6 +120,12 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         self.sftpSortField = sftpSortField
         self.sftpSortAscending = sftpSortAscending
         self.sftpFoldersFirst = sftpFoldersFirst
+        self.macCurrentPath = macCurrentPath
+        self.macRootLabel = macRootLabel
+        self.macCanGoBack = macCanGoBack
+        self.macEntries = macEntries
+        self.macLoading = macLoading
+        self.macError = macError
         self.statusMessage = statusMessage
     }
 
@@ -383,6 +401,7 @@ public enum RelayDockWidgetBuilder {
             "compact_header": buildCompactHeader(snapshot: snapshot, activeDevice: device),
             "body": bodyNodes,
             "navigation": buildBottomNavigationBar(activeTab: snapshot.activeTab),
+            "default_header_condensed": (snapshot.activeTab != .phone) || device.isRinging,
         ]
 
         if snapshot.activeTab == .files {

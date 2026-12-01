@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MacDroidCore
 import RelayCore
@@ -21,6 +22,7 @@ enum RelayExtensionMain {
 
         let macName = Host.current().localizedName ?? "Mac"
         let disableNetwork = env["RELAY_DISABLE_NETWORK"] == "1"
+        let headless = disableNetwork || env["RELAY_HEADLESS"] == "1"
         let useEphemeralIdentity = env["RELAY_EPHEMERAL_IDENTITY"] == "1" || disableNetwork
 
         do {
@@ -60,21 +62,48 @@ enum RelayExtensionMain {
                 await engine.addAdapter(adapter)
             }
 
+            let launcher: any RelayAuxiliarySurfaceLauncher = headless
+                ? NoopRelayAuxiliarySurfaceLauncher()
+                : LiveRelayAuxiliarySurfaceLauncher(engine: engine)
+
             let controller = RelayExtensionController(
                 engine: engine,
                 stateRoot: stateRoot,
                 networkEnabled: !disableNetwork,
                 startControlServer: !disableNetwork,
+                auxiliaryLauncher: launcher,
                 relayBinaryPath: relayBinaryPath
             )
 
             try await controller.start()
 
-            while let frame = try RelayIPCFraming.readFrame(from: .standardInput) {
-                try await controller.handleFrame(frame)
+            if headless {
+                while let frame = try RelayIPCFraming.readFrame(from: .standardInput) {
+                    try await controller.handleFrame(frame)
+                }
+                await controller.stop()
+            } else {
+                await MainActor.run {
+                    let app = NSApplication.shared
+                    app.setActivationPolicy(.accessory)
+                }
+                Task.detached(priority: .userInitiated) {
+                    do {
+                        while let frame = try RelayIPCFraming.readFrame(from: .standardInput) {
+                            try await controller.handleFrame(frame)
+                        }
+                        await controller.stop()
+                        await MainActor.run { NSApp.terminate(nil) }
+                    } catch {
+                        fputs("[RelayExtension] ipc error: \(error)\n", stderr)
+                        await controller.stop()
+                        await MainActor.run { NSApp.terminate(nil) }
+                    }
+                }
+                await MainActor.run {
+                    NSApplication.shared.run()
+                }
             }
-
-            await controller.stop()
         } catch {
             fputs("[RelayExtension] fatal error: \(error)\n", stderr)
             Foundation.exit(1)

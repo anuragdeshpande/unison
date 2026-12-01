@@ -46,6 +46,10 @@ public actor RelayExtensionController {
     var sftpSortField: RelayFilesSortField = .name
     var sftpSortAscending: Bool = true
     var sftpFoldersFirst: Bool = true
+    var macCurrentPath: String = NSHomeDirectory() + "/Downloads"
+    var macEntries: [RelayMacFileEntry] = []
+    var macLoading: Bool = false
+    var macError: String?
     var lastPublishedDockSpecHash: String?
 
     public init(

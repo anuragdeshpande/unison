@@ -270,6 +270,20 @@ class ScopedSftpServer(
                         listedDirs.remove(handle)
                         writeStatus(output, reqId, SSH_FX_OK, "Closed")
                     }
+                    SSH_FXP_REMOVE -> {
+                        val reqId = buf.getInt()
+                        val path = readSftpString(buf)
+                        val target = SftpAccessPolicy.resolveJailedPath(root, path, cfg.readOnly, isWrite = true)
+                        if (cfg.readOnly || target == null) {
+                            writeStatus(output, reqId, SSH_FX_PERMISSION_DENIED, "Delete denied by Relay SFTP policy")
+                        } else if (!target.exists() || target == root) {
+                            writeStatus(output, reqId, SSH_FX_NO_SUCH_FILE, "File not found")
+                        } else if (target.delete()) {
+                            writeStatus(output, reqId, SSH_FX_OK, "Removed")
+                        } else {
+                            writeStatus(output, reqId, SSH_FX_FAILURE, "Unable to delete file")
+                        }
+                    }
                     else -> {
                         val reqId = if (buf.remaining() >= 4) buf.getInt() else 0
                         writeStatus(output, reqId, SSH_FX_OP_UNSUPPORTED, "Unsupported op $type")
@@ -387,6 +401,7 @@ class ScopedSftpServer(
         private const val SSH_FXP_LSTAT = 7
         private const val SSH_FXP_OPENDIR = 11
         private const val SSH_FXP_READDIR = 12
+        private const val SSH_FXP_REMOVE = 13
         private const val SSH_FXP_REALPATH = 16
         private const val SSH_FXP_STAT = 17
         private const val SSH_FXP_STATUS = 101
