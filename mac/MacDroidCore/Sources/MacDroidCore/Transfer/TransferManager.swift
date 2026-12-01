@@ -96,6 +96,8 @@ public actor TransferManager {
     private let photoSaveFolder: @Sendable () async -> URL?
     /// Photo fetches the Mac asked for: transfer id → true for the hidden cache, false for the save folder.
     private var photoRequests: [String: Bool] = [:]
+    /// Remote camera captures requested from Finder: transfer/request id -> destination folder.
+    private var cameraCaptureFolders: [String: URL] = [:]
     let sourceAccess: any SourceAccess
     private let freeSpace: @Sendable (URL) -> Int64?
     let now: @Sendable () -> Date
@@ -237,6 +239,14 @@ public actor TransferManager {
 
     /// The Mac asked the phone for a photo under this transfer id (spec §3 `photos.fetch`); only such offers are accepted.
     public func expectPhoto(transferId: String, toCache: Bool) { photoRequests[transferId] = toCache }
+    /// Finder/CLI requested a live camera capture from the phone to be saved in `destinationFolder`.
+    public func expectCameraCapture(requestId: String, destinationFolder: URL) {
+        cameraCaptureFolders[requestId] = destinationFolder
+    }
+    /// Clears a pending remote camera capture expectation if cancelled or failed before transfer starts.
+    public func forgetCameraCapture(requestId: String) {
+        cameraCaptureFolders.removeValue(forKey: requestId)
+    }
     /// The Mac stopped waiting for this photo: refuse its offer, and stop it if it already started (follow-up M1).
     public func forgetPhoto(transferId: String) async {
         photoRequests[transferId] = nil
@@ -309,6 +319,7 @@ public actor TransferManager {
             return
         }
         let isClipboard = offer.purpose == .clipboard
+        let isCameraCapture = offer.purpose == .cameraCapture
         guard offer.size >= 0, !isClipboard || (offer.size <= Int64(ClipboardLimits.maxImageBytes) && clipboardDirectory != nil) else {
             await sendOrDrop(.transferReject(TransferReject(transferId: id, reason: .invalid)))
             return
@@ -320,6 +331,23 @@ public actor TransferManager {
         ))
         persist()
         publish(force: true)
+        if isCameraCapture {
+            let requestedFolder = cameraCaptureFolders.removeValue(forKey: id)
+            let saveFolder = photoSaveFolder
+            decisions[id] = Task {
+                let targetFolder: URL?
+                if let requestedFolder {
+                    targetFolder = requestedFolder
+                } else {
+                    targetFolder = await saveFolder()
+                }
+                if let targetFolder {
+                    try? FileManager.default.createDirectory(at: targetFolder, withIntermediateDirectories: true)
+                }
+                await self.decide(IncomingOffer(id: id, name: name, size: offer.size, mime: offer.mime), fixed: targetFolder.map(SaveLocation.folder))
+            }
+            return
+        }
         // Clipboard images never ask (spec §2.3); files may wait on a save panel, so deciding runs on its own.
         let fixed: SaveLocation? = isClipboard ? clipboardDirectory.map(SaveLocation.folder) : nil
         decisions[id] = Task { await self.decide(IncomingOffer(id: id, name: name, size: offer.size, mime: offer.mime), fixed: fixed) }

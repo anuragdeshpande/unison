@@ -31,6 +31,7 @@ public actor DeviceEntity {
     public let photos: PhotosClient
     public let mirror: MirrorSession
     public let extras: PhoneExtras
+    public let extensions: RelayPhoneBridgeClient
 
     private let onEvent: @Sendable (RelayEvent) -> Void
     private let onStateChange: @Sendable () -> Void
@@ -133,6 +134,24 @@ public actor DeviceEntity {
 
         self.mirror = MirrorSession(send: sendClosure)
         self.extras = PhoneExtras(art: IconCache(directory: artIconsDir), send: sendClosure)
+        let bridgeEmit: @Sendable (RelayEventKind) -> Void = { kind in
+            onEvent(
+                RelayEvent(
+                    deviceId: record.id,
+                    deviceName: record.displayName,
+                    platform: record.platform,
+                    kind: kind
+                )
+            )
+        }
+        self.extensions = RelayPhoneBridgeClient(
+            deviceId: record.id,
+            stateDirectory: deviceDir,
+            transfers: transferManager,
+            send: sendClosure,
+            onExtensionEvent: bridgeEmit,
+            onStateChange: onStateChange
+        )
     }
 
     public func start() async {
@@ -145,6 +164,7 @@ public actor DeviceEntity {
         await photos.attach(to: hub)
         await mirror.attach(to: hub)
         await extras.attach(to: hub)
+        await extensions.attach(to: hub)
         startBridgingStreams()
     }
 
@@ -228,6 +248,7 @@ public actor DeviceEntity {
             task.cancel()
         }
         observationTasks.removeAll()
+        await extensions.shutdown()
         await hub.disconnect()
     }
 

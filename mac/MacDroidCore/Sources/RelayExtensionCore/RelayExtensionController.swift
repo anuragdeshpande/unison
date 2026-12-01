@@ -29,6 +29,7 @@ public actor RelayExtensionController {
     var lowBatteryAlertedDevices: Set<String> = []
     var permissionWarning: String?
     var statusNotice: String?
+    var activeDockTab: RelayDockTab = .phone
 
     public init(
         engine: RelayEngine,
@@ -135,6 +136,7 @@ public actor RelayExtensionController {
             mutedApps: mutedApps,
             clipboardItemCount: clipboardCount,
             finderQuickActionInstalled: RelayFinderQuickActionInstaller.isInstalled(in: finderServicesDirectory),
+            finderCaptureQuickActionInstalled: RelayFinderCaptureQuickActionInstaller.isInstalled(in: finderServicesDirectory),
             permissionWarning: permissionWarning,
             statusNotice: statusNotice
         )

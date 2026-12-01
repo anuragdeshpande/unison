@@ -41,7 +41,7 @@ enum class MainTab(val route: String, val label: String, val icon: ImageVector, 
 }
 
 @Composable
-fun MainScreen(onForget: () -> Unit) {
+fun MainScreen(onForget: () -> Unit, onOpenWirelessDebug: () -> Unit = {}) {
     val tabs = rememberNavController()
     val backStack by tabs.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
@@ -89,7 +89,13 @@ fun MainScreen(onForget: () -> Unit) {
             composable(MainTab.Notifications.route) { NotificationsScreen() }
             composable(MainTab.Clipboard.route) { ClipboardScreen() }
             composable(MainTab.Files.route) { FilesScreen() }
-            composable(MainTab.Settings.route) { SettingsScreen(onForget = onForget, onShowTour = goHome) }
+            composable(MainTab.Settings.route) {
+                SettingsScreen(
+                    onForget = onForget,
+                    onShowTour = goHome,
+                    onOpenWirelessDebug = onOpenWirelessDebug,
+                )
+            }
         }
     }
 }

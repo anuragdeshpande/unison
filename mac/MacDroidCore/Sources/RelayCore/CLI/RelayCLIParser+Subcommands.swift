@@ -145,4 +145,145 @@ extension RelayCLIParser {
         }
         return servicesDir
     }
+
+    static func parseCamera(_ args: [String], target: DeviceTarget) throws -> RelayCommand {
+        switch args.first {
+        case "capture":
+            var dest = NSHomeDirectory() + "/Downloads"
+            var lens: CameraLens? = .back
+            var i = 1
+            while i < args.count {
+                switch args[i] {
+                case "--dest":
+                    guard i + 1 < args.count else { throw RelayCLIError.invalidArguments("Missing --dest value") }
+                    dest = args[i + 1]; i += 2
+                case "--lens":
+                    guard i + 1 < args.count, let parsed = CameraLens(rawValue: args[i + 1]) else {
+                        throw RelayCLIError.invalidArguments("Invalid --lens (back|front)")
+                    }
+                    lens = parsed; i += 2
+                default:
+                    throw RelayCLIError.invalidArguments("Unknown camera capture flag '\(args[i])'")
+                }
+            }
+            return .capturePhoto(target: target, destinationFolder: dest, lens: lens)
+        case "cancel":
+            guard args.count >= 3 else {
+                throw RelayCLIError.invalidArguments("Usage: relay camera cancel <deviceId> <requestId>")
+            }
+            return .cancelPhotoCapture(deviceId: args[1], requestId: args[2])
+        default:
+            throw RelayCLIError.invalidArguments("Usage: relay camera capture --dest <folder> [--lens back|front] | cancel <deviceId> <requestId>")
+        }
+    }
+
+    static func parseWallpaper(_ args: [String], target: DeviceTarget) throws -> RelayCommand {
+        switch args.first {
+        case "get", nil:
+            return .getWallpaper(target: target)
+        default:
+            throw RelayCLIError.invalidArguments("Usage: relay wallpaper get")
+        }
+    }
+
+    static func parseSftp(_ args: [String], target: DeviceTarget) throws -> RelayCommand {
+        switch args.first {
+        case "status", nil:
+            return .getExtensionsState(target: target)
+        case "enable":
+            return .setSftpEnabled(target: target, enable: true)
+        case "disable":
+            return .setSftpEnabled(target: target, enable: false)
+        default:
+            throw RelayCLIError.invalidArguments("Usage: relay sftp status | enable | disable")
+        }
+    }
+
+    static func parseWebcam(_ args: [String], target: DeviceTarget) throws -> RelayCommand {
+        switch args.first {
+        case "status", nil:
+            return .getExtensionsState(target: target)
+        case "start":
+            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay webcam start <deviceId>") }
+            var lens: CameraLens? = .back
+            var width = 1280
+            var height = 720
+            var fps = 30
+            var i = 2
+            while i < args.count {
+                switch args[i] {
+                case "--lens":
+                    guard i + 1 < args.count, let l = CameraLens(rawValue: args[i + 1]) else { throw RelayCLIError.invalidArguments("Invalid --lens") }
+                    lens = l; i += 2
+                case "--width":
+                    guard i + 1 < args.count, let w = Int(args[i + 1]) else { throw RelayCLIError.invalidArguments("Invalid --width") }
+                    width = w; i += 2
+                case "--height":
+                    guard i + 1 < args.count, let h = Int(args[i + 1]) else { throw RelayCLIError.invalidArguments("Invalid --height") }
+                    height = h; i += 2
+                case "--fps":
+                    guard i + 1 < args.count, let f = Int(args[i + 1]) else { throw RelayCLIError.invalidArguments("Invalid --fps") }
+                    fps = f; i += 2
+                default:
+                    throw RelayCLIError.invalidArguments("Unknown webcam flag '\(args[i])'")
+                }
+            }
+            return .startWebcam(deviceId: args[1], lens: lens, width: width, height: height, fps: fps)
+        case "stop":
+            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay webcam stop <deviceId>") }
+            return .stopWebcam(deviceId: args[1])
+        case "lens":
+            guard args.count >= 3, let l = CameraLens(rawValue: args[2]) else {
+                throw RelayCLIError.invalidArguments("Usage: relay webcam lens <deviceId> <back|front>")
+            }
+            return .configureWebcam(deviceId: args[1], lens: l, torch: nil)
+        case "torch":
+            guard args.count >= 3 else {
+                throw RelayCLIError.invalidArguments("Usage: relay webcam torch <deviceId> <on|off>")
+            }
+            return .configureWebcam(deviceId: args[1], lens: nil, torch: args[2] == "on")
+        default:
+            throw RelayCLIError.invalidArguments("Usage: relay webcam status | start | stop | lens | torch")
+        }
+    }
+
+    static func parseAdb(_ args: [String], target: DeviceTarget) throws -> RelayCommand {
+        switch args.first {
+        case "status", nil:
+            return .refreshAdb(target: target)
+        case "setup":
+            return .openAdbSetup(target: target)
+        case "pair":
+            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay adb pair <deviceId> --code <digits> [--port <port>]") }
+            var ip: String?
+            var pairingPort: Int?
+            var connectPort: Int?
+            var code: String?
+            var i = 2
+            while i < args.count {
+                switch args[i] {
+                case "--ip":
+                    guard i + 1 < args.count else { throw RelayCLIError.invalidArguments("Missing --ip value") }
+                    ip = args[i + 1]; i += 2
+                case "--port":
+                    guard i + 1 < args.count, let p = Int(args[i + 1]) else { throw RelayCLIError.invalidArguments("Invalid --port") }
+                    pairingPort = p; i += 2
+                case "--connect-port":
+                    guard i + 1 < args.count, let p = Int(args[i + 1]) else { throw RelayCLIError.invalidArguments("Invalid --connect-port") }
+                    connectPort = p; i += 2
+                case "--code":
+                    guard i + 1 < args.count else { throw RelayCLIError.invalidArguments("Missing --code value") }
+                    code = args[i + 1]; i += 2
+                default:
+                    throw RelayCLIError.invalidArguments("Unknown adb pair flag '\(args[i])'")
+                }
+            }
+            return .pairAdb(deviceId: args[1], ip: ip, pairingPort: pairingPort, code: code, connectPort: connectPort)
+        case "connect":
+            guard args.count >= 2 else { throw RelayCLIError.invalidArguments("Usage: relay adb connect <deviceId>") }
+            return .pairAdb(deviceId: args[1], ip: nil, pairingPort: nil, code: nil, connectPort: nil)
+        default:
+            throw RelayCLIError.invalidArguments("Usage: relay adb status | setup | pair | connect")
+        }
+    }
 }

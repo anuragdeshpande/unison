@@ -53,6 +53,11 @@ public enum RelayCLIParser {
       mirror state <deviceId> | start <deviceId> [--max-size 1920] [--fps 60] [--no-audio] | stop <deviceId> | key <deviceId> <key> | text <deviceId> <text> | keyframe <deviceId>
       photos albums <deviceId> | query <deviceId> [--album all] [--kind all|photos|videos] | more <deviceId> | thumbs <deviceId> <ids...> | fetch <deviceId> <photoId> [--cache]
       finder install [--binary <path>] [--services-dir <dir>] | uninstall [--services-dir <dir>] | status [--services-dir <dir>] | send <path...>
+      camera capture --dest <folder> [--lens back|front] | cancel <deviceId> <requestId>
+      wallpaper get
+      sftp status | enable | disable
+      webcam start <deviceId> [--lens back|front] [--width 1280] [--height 720] [--fps 30] | stop <deviceId> | lens <deviceId> <back|front> | torch <deviceId> <on|off> | status
+      adb status | setup | pair <deviceId> --code <6-digits> [--port <port>] [--ip <ip>] [--connect-port <port>] | connect <deviceId>
       events
       daemon [--port 0] [--control-port 0] [--no-bonjour]
     """
@@ -133,6 +138,16 @@ public enum RelayCLIParser {
         case "finder":
             let explicitStateDir = rawArguments.contains("--state-dir") ? stateDir : nil
             return try parseFinder(rest, target: target, stateDir: stateDir, explicitStateDir: explicitStateDir, json: json)
+        case "camera":
+            return .command(command: try parseCamera(rest, target: target), stateDir: stateDir, json: json)
+        case "wallpaper":
+            return .command(command: try parseWallpaper(rest, target: target), stateDir: stateDir, json: json)
+        case "sftp":
+            return .command(command: try parseSftp(rest, target: target), stateDir: stateDir, json: json)
+        case "webcam":
+            return .command(command: try parseWebcam(rest, target: target), stateDir: stateDir, json: json)
+        case "adb":
+            return .command(command: try parseAdb(rest, target: target), stateDir: stateDir, json: json)
         default:
             throw RelayCLIError.invalidArguments("Unknown command '\(root)'. Run `relay --help`.")
         }

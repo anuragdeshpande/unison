@@ -121,6 +121,26 @@ extension RelayExtensionController {
             let payload = RelayLiveActivityBuilder.clipboardActivity(deviceId: event.deviceId, deviceName: event.deviceName, multiDevice: multiDevice, preview: preview)
             try? writer.sendEvent(method: "set_live_activity", payload: payload)
 
+        case .cameraCaptureUpdated(let session):
+            let activityId = RelayLiveActivityBuilder.cameraCaptureActivityId(deviceId: event.deviceId, requestId: session.requestId)
+            let cancelToken = registerLiveAction(
+                .cancelCameraCapture(deviceId: event.deviceId, requestId: session.requestId, activityId: activityId),
+                prefix: "relay.camera.cancel"
+            )
+            let revealToken = session.savedPath.map {
+                registerLiveAction(.revealFile(url: URL(fileURLWithPath: $0), activityId: activityId), prefix: "relay.camera.reveal")
+            }
+            let dismissToken = registerLiveAction(.dismissActivity(activityId: activityId), prefix: "relay.activity.dismiss")
+            let payload = RelayLiveActivityBuilder.cameraCaptureActivity(
+                deviceId: event.deviceId,
+                deviceName: event.deviceName,
+                session: session,
+                cancelActionId: cancelToken,
+                revealActionId: revealToken,
+                dismissActionId: dismissToken
+            )
+            try? writer.sendEvent(method: "set_live_activity", payload: payload)
+
         default:
             break
         }
@@ -192,6 +212,9 @@ extension RelayExtensionController {
             clearActivity(id: activityId)
         case .stopRing(let deviceId, let activityId):
             _ = try? await engine.execute(.ring(target: .device(deviceId), start: false))
+            clearActivity(id: activityId)
+        case .cancelCameraCapture(let deviceId, let requestId, let activityId):
+            _ = try? await engine.execute(.cancelPhotoCapture(deviceId: deviceId, requestId: requestId))
             clearActivity(id: activityId)
         case .dismissActivity(let activityId):
             clearActivity(id: activityId)

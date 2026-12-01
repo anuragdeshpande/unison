@@ -67,6 +67,21 @@ public enum MessageCodec {
         case .callAction(let body): return try encode(type: "call.action", id: id, body: body)
         case .callDial(let body): return try encode(type: "call.dial", id: id, body: body)
         case .callError(let body): return try encode(type: "call.error", id: id, body: body)
+        case .cameraCaptureRequest(let body): return try encode(type: "camera.capture.request", id: id, body: body)
+        case .cameraCaptureStatus(let body): return try encode(type: "camera.capture.status", id: id, body: body)
+        case .cameraCaptureCancel(let body): return try encode(type: "camera.capture.cancel", id: id, body: body)
+        case .wallpaperGet: return try encode(type: "wallpaper.get", id: id, body: Empty())
+        case .wallpaperUpdated(let body): return try encode(type: "wallpaper.updated", id: id, body: body)
+        case .sftpStatus(let body): return try encode(type: "sftp.status", id: id, body: body)
+        case .sftpControl(let body): return try encode(type: "sftp.control", id: id, body: body)
+        case .webcamStart(let body): return try encode(type: "webcam.start", id: id, body: body)
+        case .webcamStop: return try encode(type: "webcam.stop", id: id, body: Empty())
+        case .webcamConfig(let body): return try encode(type: "webcam.config", id: id, body: body)
+        case .webcamState(let body): return try encode(type: "webcam.state", id: id, body: body)
+        case .adbStatus(let body): return try encode(type: "adb.status", id: id, body: body)
+        case .adbRefresh: return try encode(type: "adb.refresh", id: id, body: Empty())
+        case .adbOpenSetup: return try encode(type: "adb.open_setup", id: id, body: Empty())
+        case .adbPairCode(let body): return try encode(type: "adb.pair_code", id: id, body: body)
         case .unknown(let type): throw MessageCodecError.cannotEncodeUnknown(type)
         }
     }
@@ -125,6 +140,21 @@ public enum MessageCodec {
             case "call.action": return .callAction(try decoder.decode(Incoming<CallAction>.self, from: data).body)
             case "call.dial": return .callDial(try decoder.decode(Incoming<CallDial>.self, from: data).body)
             case "call.error": return .callError(try decoder.decode(Incoming<CallError>.self, from: data).body)
+            case "camera.capture.request": return .cameraCaptureRequest(try decoder.decode(Incoming<CameraCaptureRequest>.self, from: data).body)
+            case "camera.capture.status": return .cameraCaptureStatus(try decoder.decode(Incoming<CameraCaptureStatus>.self, from: data).body)
+            case "camera.capture.cancel": return .cameraCaptureCancel(try decoder.decode(Incoming<CameraCaptureCancel>.self, from: data).body)
+            case "wallpaper.get": return .wallpaperGet
+            case "wallpaper.updated": return .wallpaperUpdated(try decoder.decode(Incoming<WallpaperUpdated>.self, from: data).body)
+            case "sftp.status": return .sftpStatus(try decoder.decode(Incoming<SftpStatus>.self, from: data).body)
+            case "sftp.control": return .sftpControl(try decoder.decode(Incoming<SftpControl>.self, from: data).body)
+            case "webcam.start": return .webcamStart(try decoder.decode(Incoming<WebcamStart>.self, from: data).body)
+            case "webcam.stop": return .webcamStop
+            case "webcam.config": return .webcamConfig(try decoder.decode(Incoming<WebcamConfig>.self, from: data).body)
+            case "webcam.state": return .webcamState(try decoder.decode(Incoming<WebcamState>.self, from: data).body)
+            case "adb.status": return .adbStatus(try decoder.decode(Incoming<AdbStatus>.self, from: data).body)
+            case "adb.refresh": return .adbRefresh
+            case "adb.open_setup": return .adbOpenSetup
+            case "adb.pair_code": return .adbPairCode(try decoder.decode(Incoming<AdbPairCode>.self, from: data).body)
             case let other: return .unknown(type: other)
             }
         } catch {

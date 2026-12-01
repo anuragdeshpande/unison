@@ -30,6 +30,8 @@ enum class TransferPurpose {
     @SerialName("clipboard") Clipboard,
     /** A photo the Mac asked for with `photos.fetch` (Plan 6). */
     @SerialName("photo") Photo,
+    /** A photo captured on the phone via Relay Finder remote camera capture. */
+    @SerialName("camera_capture") CameraCapture,
 }
 
 @Serializable
@@ -141,8 +143,16 @@ object Features {
     const val MIRROR = "mirror"
     const val CONTROL = "control"
     const val CALLS = "calls"
+    const val CAMERA_CAPTURE = "camera_capture"
+    const val WALLPAPER = "wallpaper"
+    const val SFTP = "sftp"
+    const val WEBCAM = "webcam"
+    const val WIRELESS_DEBUG = "wireless_debug"
     /** What this app implements. */
-    val SUPPORTED: List<String> = listOf(FILES, NOTIFICATIONS, CLIPBOARD, RING, LINKS, MEDIA, PHOTOS, MIRROR, CONTROL, CALLS)
+    val SUPPORTED: List<String> = listOf(
+        FILES, NOTIFICATIONS, CLIPBOARD, RING, LINKS, MEDIA, PHOTOS, MIRROR, CONTROL, CALLS,
+        CAMERA_CAPTURE, WALLPAPER, SFTP, WEBCAM, WIRELESS_DEBUG,
+    )
 }
 
 @Serializable
@@ -277,6 +287,85 @@ data class NotificationErrorBody(val key: String, val reason: NotificationErrorR
 @Serializable enum class CallErrorReason { @SerialName("callGone") CallGone, @SerialName("notSupported") NotSupported, @SerialName("noPermission") NoPermission }
 @Serializable data class CallErrorBody(val reason: CallErrorReason, val callId: String? = null)
 
+// Relay v2 Extensions (Camera Capture, Wallpaper, SFTP, Webcam, Wireless Debugging)
+
+@Serializable enum class CameraLens { @SerialName("back") Back, @SerialName("front") Front }
+
+@Serializable enum class CameraCaptureState {
+    @SerialName("opening_camera") OpeningCamera,
+    @SerialName("capturing") Capturing,
+    @SerialName("uploading") Uploading,
+    @SerialName("completed") Completed,
+    @SerialName("cancelled") Cancelled,
+    @SerialName("failed") Failed,
+}
+
+@Serializable data class CameraCaptureRequestBody(
+    val requestId: String,
+    val destinationHint: String,
+    val lens: CameraLens? = CameraLens.Back,
+)
+
+@Serializable data class CameraCaptureStatusBody(
+    val requestId: String,
+    val state: CameraCaptureState,
+    val transferId: String? = null,
+    val message: String? = null,
+)
+
+@Serializable data class CameraCaptureCancelBody(val requestId: String)
+
+@Serializable data class WallpaperUpdatedBody(
+    val sha256: String,
+    val width: Int,
+    val height: Int,
+    val mime: String,
+    val base64Data: String? = null,
+    val primaryHex: String,
+    val secondaryHex: String? = null,
+    val tertiaryHex: String? = null,
+)
+
+@Serializable data class SftpStatusBody(
+    val enabled: Boolean,
+    val host: String,
+    val port: Int,
+    val username: String,
+    val password: String? = null,
+    val rootLabel: String,
+    val readOnly: Boolean,
+)
+
+@Serializable data class SftpControlBody(val enable: Boolean)
+
+@Serializable data class WebcamStartBody(
+    val lens: CameraLens? = CameraLens.Back,
+    val width: Int = 1280,
+    val height: Int = 720,
+    val fps: Int = 30,
+)
+
+@Serializable data class WebcamConfigBody(val lens: CameraLens? = null, val torch: Boolean? = null)
+
+@Serializable data class WebcamStateBody(
+    val active: Boolean,
+    val lens: CameraLens? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val fps: Int? = null,
+    val error: String? = null,
+)
+
+@Serializable data class AdbStatusBody(
+    val developerOptionsEnabled: Boolean,
+    val wirelessDebugEnabled: Boolean,
+    val ip: String? = null,
+    val connectPort: Int? = null,
+    val pairingPort: Int? = null,
+)
+
+@Serializable data class AdbPairCodeBody(val ip: String, val pairingPort: Int, val code: String)
+
 sealed interface Message {
     data class Hello(val body: HelloBody) : Message
     data class DeviceStatus(val body: DeviceStatusBody) : Message
@@ -327,6 +416,21 @@ sealed interface Message {
     data class CallAction(val body: CallActionBody) : Message
     data class CallDial(val body: CallDialBody) : Message
     data class CallError(val body: CallErrorBody) : Message
+    data class CameraCaptureRequest(val body: CameraCaptureRequestBody) : Message
+    data class CameraCaptureStatus(val body: CameraCaptureStatusBody) : Message
+    data class CameraCaptureCancel(val body: CameraCaptureCancelBody) : Message
+    data object WallpaperGet : Message
+    data class WallpaperUpdated(val body: WallpaperUpdatedBody) : Message
+    data class SftpStatus(val body: SftpStatusBody) : Message
+    data class SftpControl(val body: SftpControlBody) : Message
+    data class WebcamStart(val body: WebcamStartBody) : Message
+    data object WebcamStop : Message
+    data class WebcamConfig(val body: WebcamConfigBody) : Message
+    data class WebcamState(val body: WebcamStateBody) : Message
+    data class AdbStatus(val body: AdbStatusBody) : Message
+    data object AdbRefresh : Message
+    data object AdbOpenSetup : Message
+    data class AdbPairCode(val body: AdbPairCodeBody) : Message
     /** A type this version doesn't understand; decoded so callers can ignore it, never encoded. */
     data class Unknown(val type: String) : Message
 }

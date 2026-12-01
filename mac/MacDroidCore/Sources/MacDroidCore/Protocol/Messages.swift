@@ -4,7 +4,12 @@ public enum ProtocolInfo {
     public static let version = 1
     public static let serviceType = "_macdroid._tcp"
     /// Features this app implements, sent in `hello` (spec §2.1).
-    public static let features: [String] = [Feature.files, Feature.notifications, Feature.clipboard, Feature.ring, Feature.links, Feature.media, Feature.photos, Feature.mirror, Feature.control, Feature.calls]
+    public static let features: [String] = [
+        Feature.files, Feature.notifications, Feature.clipboard, Feature.ring,
+        Feature.links, Feature.media, Feature.photos, Feature.mirror,
+        Feature.control, Feature.calls,
+        Feature.cameraCapture, Feature.wallpaper, Feature.sftp, Feature.webcam, Feature.wirelessDebug,
+    ]
 }
 
 /// Names used in `hello.features`. A feature is active only when both sides list it.
@@ -19,6 +24,11 @@ public enum Feature {
     public static let mirror = "mirror"
     public static let control = "control"
     public static let calls = "calls"
+    public static let cameraCapture = "camera_capture"
+    public static let wallpaper = "wallpaper"
+    public static let sftp = "sftp"
+    public static let webcam = "webcam"
+    public static let wirelessDebug = "wireless_debug"
 }
 
 public struct Hello: Codable, Equatable, Sendable {
@@ -88,6 +98,8 @@ public enum TransferPurpose: String, Codable, Sendable {
     case clipboard
     /// A photo the Mac asked for with `photos.fetch` (Plan 6).
     case photo
+    /// A photo captured on the phone via Relay Finder remote camera capture.
+    case cameraCapture = "camera_capture"
 }
 
 public struct TransferOffer: Codable, Equatable, Sendable {
@@ -726,6 +738,198 @@ public struct CallError: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Relay v2 Extensions (Camera Capture, Wallpaper, SFTP, Webcam, Wireless Debugging)
+
+public enum CameraLens: String, Codable, Equatable, Sendable {
+    case back
+    case front
+}
+
+public enum CameraCaptureState: String, Codable, Equatable, Sendable {
+    case openingCamera = "opening_camera"
+    case capturing
+    case uploading
+    case completed
+    case cancelled
+    case failed
+}
+
+public struct CameraCaptureRequest: Codable, Equatable, Sendable {
+    public var requestId: String
+    public var destinationHint: String
+    public var lens: CameraLens?
+    public init(requestId: String, destinationHint: String, lens: CameraLens? = .back) {
+        self.requestId = requestId
+        self.destinationHint = destinationHint
+        self.lens = lens
+    }
+}
+
+public struct CameraCaptureStatus: Codable, Equatable, Sendable {
+    public var requestId: String
+    public var state: CameraCaptureState
+    public var transferId: String?
+    public var message: String?
+    public init(requestId: String, state: CameraCaptureState, transferId: String? = nil, message: String? = nil) {
+        self.requestId = requestId
+        self.state = state
+        self.transferId = transferId
+        self.message = message
+    }
+}
+
+public struct CameraCaptureCancel: Codable, Equatable, Sendable {
+    public var requestId: String
+    public init(requestId: String) { self.requestId = requestId }
+}
+
+public struct WallpaperUpdated: Codable, Equatable, Sendable {
+    public var sha256: String
+    public var width: Int
+    public var height: Int
+    public var mime: String
+    public var base64Data: String?
+    public var primaryHex: String
+    public var secondaryHex: String?
+    public var tertiaryHex: String?
+
+    public init(
+        sha256: String,
+        width: Int,
+        height: Int,
+        mime: String,
+        base64Data: String? = nil,
+        primaryHex: String,
+        secondaryHex: String? = nil,
+        tertiaryHex: String? = nil
+    ) {
+        self.sha256 = sha256
+        self.width = width
+        self.height = height
+        self.mime = mime
+        self.base64Data = base64Data
+        self.primaryHex = primaryHex
+        self.secondaryHex = secondaryHex
+        self.tertiaryHex = tertiaryHex
+    }
+}
+
+public struct SftpStatus: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var host: String
+    public var port: Int
+    public var username: String
+    public var password: String?
+    public var rootLabel: String
+    public var readOnly: Bool
+
+    public init(
+        enabled: Bool,
+        host: String,
+        port: Int,
+        username: String,
+        password: String? = nil,
+        rootLabel: String,
+        readOnly: Bool
+    ) {
+        self.enabled = enabled
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
+        self.rootLabel = rootLabel
+        self.readOnly = readOnly
+    }
+}
+
+public struct SftpControl: Codable, Equatable, Sendable {
+    public var enable: Bool
+    public init(enable: Bool) { self.enable = enable }
+}
+
+public struct WebcamStart: Codable, Equatable, Sendable {
+    public var lens: CameraLens?
+    public var width: Int
+    public var height: Int
+    public var fps: Int
+
+    public init(lens: CameraLens? = .back, width: Int = 1280, height: Int = 720, fps: Int = 30) {
+        self.lens = lens
+        self.width = width
+        self.height = height
+        self.fps = fps
+    }
+}
+
+public struct WebcamConfig: Codable, Equatable, Sendable {
+    public var lens: CameraLens?
+    public var torch: Bool?
+
+    public init(lens: CameraLens? = nil, torch: Bool? = nil) {
+        self.lens = lens
+        self.torch = torch
+    }
+}
+
+public struct WebcamState: Codable, Equatable, Sendable {
+    public var active: Bool
+    public var lens: CameraLens?
+    public var width: Int?
+    public var height: Int?
+    public var fps: Int?
+    public var error: String?
+
+    public init(
+        active: Bool,
+        lens: CameraLens? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        fps: Int? = nil,
+        error: String? = nil
+    ) {
+        self.active = active
+        self.lens = lens
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.error = error
+    }
+}
+
+public struct AdbStatus: Codable, Equatable, Sendable {
+    public var developerOptionsEnabled: Bool
+    public var wirelessDebugEnabled: Bool
+    public var ip: String?
+    public var connectPort: Int?
+    public var pairingPort: Int?
+
+    public init(
+        developerOptionsEnabled: Bool,
+        wirelessDebugEnabled: Bool,
+        ip: String? = nil,
+        connectPort: Int? = nil,
+        pairingPort: Int? = nil
+    ) {
+        self.developerOptionsEnabled = developerOptionsEnabled
+        self.wirelessDebugEnabled = wirelessDebugEnabled
+        self.ip = ip
+        self.connectPort = connectPort
+        self.pairingPort = pairingPort
+    }
+}
+
+public struct AdbPairCode: Codable, Equatable, Sendable {
+    public var ip: String
+    public var pairingPort: Int
+    public var code: String
+
+    public init(ip: String, pairingPort: Int, code: String) {
+        self.ip = ip
+        self.pairingPort = pairingPort
+        self.code = code
+    }
+}
+
 public enum Message: Equatable, Sendable {
     case hello(Hello)
     case deviceStatus(DeviceStatus)
@@ -776,6 +980,21 @@ public enum Message: Equatable, Sendable {
     case callAction(CallAction)
     case callDial(CallDial)
     case callError(CallError)
+    case cameraCaptureRequest(CameraCaptureRequest)
+    case cameraCaptureStatus(CameraCaptureStatus)
+    case cameraCaptureCancel(CameraCaptureCancel)
+    case wallpaperGet
+    case wallpaperUpdated(WallpaperUpdated)
+    case sftpStatus(SftpStatus)
+    case sftpControl(SftpControl)
+    case webcamStart(WebcamStart)
+    case webcamStop
+    case webcamConfig(WebcamConfig)
+    case webcamState(WebcamState)
+    case adbStatus(AdbStatus)
+    case adbRefresh
+    case adbOpenSetup
+    case adbPairCode(AdbPairCode)
     /// A type this version doesn't understand. Decoded so callers can ignore it; never encoded.
     case unknown(type: String)
 }

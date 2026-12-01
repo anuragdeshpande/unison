@@ -68,6 +68,14 @@ extension RelaySettingsPaneBuilder {
                     "is_on": snapshot.finderQuickActionInstalled,
                     "action_id": "relay.files.finder_quick_action",
                 ],
+                [
+                    "type": "toggle",
+                    "id": "relay_files_finder_capture_action",
+                    "label": "Finder Quick Action (Capture Photo from Phone)",
+                    "subtitle": "Install 'Capture Photo from Phone with Relay' into Finder to snap photos directly into any folder",
+                    "is_on": snapshot.finderCaptureQuickActionInstalled,
+                    "action_id": "relay.files.finder_capture_action",
+                ],
             ],
         ]
     }

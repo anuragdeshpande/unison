@@ -13,6 +13,7 @@ public enum RelayLiveActivityAction: Equatable, Sendable {
     case openFile(url: URL, activityId: String)
     case revealFile(url: URL, activityId: String)
     case stopRing(deviceId: String, activityId: String)
+    case cancelCameraCapture(deviceId: String, requestId: String, activityId: String)
     case dismissActivity(activityId: String)
 }
 
@@ -57,6 +58,10 @@ public enum RelayLiveActivityBuilder {
 
     public static func ringActivityId(deviceId: String) -> String {
         "relay.ring.\(deviceId)"
+    }
+
+    public static func cameraCaptureActivityId(deviceId: String, requestId: String) -> String {
+        "relay.camera.\(deviceId).\(requestId)"
     }
 
     public static func notificationActivity(

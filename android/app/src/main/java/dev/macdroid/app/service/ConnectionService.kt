@@ -15,6 +15,8 @@ import dev.macdroid.app.platform.Permissions
 import dev.macdroid.app.platform.SendFiles
 import dev.macdroid.app.platform.extras.LinkNotifications
 import dev.macdroid.app.platform.extras.Ringer
+import dev.macdroid.app.platform.webcam.WebcamService
+import dev.macdroid.app.ui.camera.RemoteCaptureActivity
 import dev.macdroid.app.ui.presentation.TransferPresentation
 import dev.macdroid.core.connection.ConnectionState
 import dev.macdroid.core.extras.LinkExtractor
@@ -96,8 +98,34 @@ class ConnectionService : Service() {
         }
         scope.launch {
             manager.incoming.collect { message ->
-                if (message is Message.LinkOpen && LinkExtractor.isAllowed(message.body.url)) {
-                    LinkNotifications.show(this@ConnectionService, message.body.url)
+                when (message) {
+                    is Message.LinkOpen -> if (LinkExtractor.isAllowed(message.body.url)) {
+                        LinkNotifications.show(this@ConnectionService, message.body.url)
+                    }
+                    is Message.CameraCaptureRequest -> {
+                        startActivity(
+                            RemoteCaptureActivity.createIntent(
+                                this@ConnectionService,
+                                requestId = message.body.requestId,
+                                destinationHint = message.body.destinationHint,
+                                lens = message.body.lens,
+                            ),
+                        )
+                    }
+                    is Message.WebcamStart -> WebcamService.start(
+                        this@ConnectionService,
+                        lens = message.body.lens,
+                        width = message.body.width,
+                        height = message.body.height,
+                        fps = message.body.fps,
+                    )
+                    is Message.WebcamConfig -> WebcamService.configure(
+                        this@ConnectionService,
+                        lens = message.body.lens,
+                        torch = message.body.torch,
+                    )
+                    Message.WebcamStop -> WebcamService.stop(this@ConnectionService)
+                    else -> Unit
                 }
             }
         }

@@ -30,27 +30,41 @@ enum RelayCLI {
                     servicesDirectory: dir,
                     stateDirectory: stateDirOverride
                 )
+                let capURL = try RelayFinderCaptureQuickActionInstaller.install(
+                    relayBinaryPath: resolvedBinary,
+                    servicesDirectory: dir,
+                    stateDirectory: stateDirOverride
+                )
                 if json {
-                    try printJSON(["installed": "true", "path": wfURL.path(percentEncoded: false)])
+                    try printJSON(["installed": "true", "path": wfURL.path(percentEncoded: false), "capturePath": capURL.path(percentEncoded: false)])
                 } else {
-                    print("Installed Finder Quick Action at \(wfURL.path(percentEncoded: false))")
+                    print("Installed Finder Quick Actions:\n  - \(wfURL.path(percentEncoded: false))\n  - \(capURL.path(percentEncoded: false))")
                 }
             case .finderUninstall(let servicesDir, let json):
                 let dir = servicesDir ?? RelayFinderQuickActionInstaller.defaultServicesDirectory()
                 try RelayFinderQuickActionInstaller.uninstall(servicesDirectory: dir)
+                try RelayFinderCaptureQuickActionInstaller.uninstall(servicesDirectory: dir)
                 if json {
                     try printJSON(["installed": "false"])
                 } else {
-                    print("Removed Finder Quick Action")
+                    print("Removed Finder Quick Actions")
                 }
             case .finderStatus(let servicesDir, let json):
                 let dir = servicesDir ?? RelayFinderQuickActionInstaller.defaultServicesDirectory()
                 let installed = RelayFinderQuickActionInstaller.isInstalled(in: dir)
+                let captureInstalled = RelayFinderCaptureQuickActionInstaller.isInstalled(in: dir)
                 let wfPath = RelayFinderQuickActionInstaller.workflowURL(in: dir).path(percentEncoded: false)
+                let capPath = RelayFinderCaptureQuickActionInstaller.workflowURL(in: dir).path(percentEncoded: false)
                 if json {
-                    try printJSON(["installed": installed ? "true" : "false", "path": wfPath])
+                    try printJSON([
+                        "installed": installed ? "true" : "false",
+                        "captureInstalled": captureInstalled ? "true" : "false",
+                        "path": wfPath,
+                        "capturePath": capPath,
+                    ])
                 } else {
-                    print(installed ? "Installed: \(wfPath)" : "Not installed (\(wfPath))")
+                    print("Send to Phone: \(installed ? "Installed (\(wfPath))" : "Not installed")")
+                    print("Capture Photo: \(captureInstalled ? "Installed (\(capPath))" : "Not installed")")
                 }
             case .finderSend(let target, let paths, let stateDir, let json):
                 let report = try RelayFinderSelection.prepare(paths: paths)

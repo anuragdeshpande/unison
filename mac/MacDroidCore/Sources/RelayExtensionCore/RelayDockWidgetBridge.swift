@@ -15,17 +15,45 @@ extension RelayExtensionController {
 
         var activeExtras: PhoneExtrasState?
         var activeMirror: MirrorState?
+        var notifications: [NotificationPosted] = []
+        var clipboardItems: [ClipboardItem] = []
+        var recentTransfers: [TransferRecord] = []
+        var callsState: CallsState?
+        var photosCount = 0
+        var extState: DeviceExtensionsSnapshot?
+
         if let targetId, let entity = await engine.registry.entity(id: targetId) {
+            let record = await entity.record
+            DeviceMockupCatalog.prefetchInBackground(
+                model: record.model,
+                platform: record.platform,
+                repoBaseURL: persistent.mockupRepoBaseURL
+            )
             activeExtras = await entity.extras.state
             activeMirror = await entity.mirror.state
+            notifications = await entity.notifications.state.groups.flatMap(\.entries).map(\.posted)
+            clipboardItems = await entity.clipboard.state.items
+            let transferSnap = await entity.transfers.snapshot
+            recentTransfers = transferSnap.active + transferSnap.history
+            callsState = await entity.calls.state
+            photosCount = await entity.photos.state.items.count
+            extState = await entity.extensions.currentState
         }
 
         let spec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
             isEnabled: persistent.isEnabled,
             devices: devices,
             selectedDeviceId: targetId,
+            activeTab: activeDockTab,
+            mockupRepoBaseURL: persistent.mockupRepoBaseURL,
             activeExtras: activeExtras,
             activeMirror: activeMirror,
+            notifications: notifications,
+            clipboardItems: clipboardItems,
+            recentTransfers: recentTransfers,
+            callsState: callsState,
+            photosCount: photosCount,
+            extensionsState: extState,
             statusMessage: statusNotice
         ))
         try writer.sendEvent(method: "set_dock_widget", payload: spec)
@@ -39,7 +67,10 @@ extension RelayExtensionController {
                 try? await self.publishSettingsPane()
                 try? await self.publishDockWidget()
             }
-        case .ringStateChanged, .mediaStateChanged, .mirrorStateChanged:
+        case .ringStateChanged, .mediaStateChanged, .mirrorStateChanged,
+             .wallpaperUpdated, .sftpStatusUpdated, .webcamStateUpdated,
+             .adbStatusUpdated, .notificationShow, .notificationRemoved,
+             .clipboardReceived, .callStateChanged:
             Task { try? await self.publishDockWidget() }
         default:
             break
@@ -48,14 +79,24 @@ extension RelayExtensionController {
 
     @discardableResult
     func handleDockValueChanged(actionId: String, value: Any?) async throws -> Bool {
-        guard actionId == "relay.dock.select_device" else { return false }
-        if let id = (value as? String), !id.isEmpty {
-            settingsStore.update { $0.selectedDeviceId = id }
-            statusNotice = nil
-            try await publishDockWidget()
-            try await publishSettingsPane()
+        if actionId == "relay.dock.select_device" {
+            if let id = (value as? String), !id.isEmpty {
+                settingsStore.update { $0.selectedDeviceId = id }
+                statusNotice = nil
+                try await publishDockWidget()
+                try await publishSettingsPane()
+            }
+            return true
         }
-        return true
+        if actionId == "relay.dock.tab" {
+            if let raw = (value as? String), let tab = RelayDockTab(rawValue: raw) {
+                activeDockTab = tab
+                statusNotice = nil
+                try await publishDockWidget()
+            }
+            return true
+        }
+        return false
     }
 
     @discardableResult
@@ -93,6 +134,34 @@ extension RelayExtensionController {
             return true
         }
 
+        if actionId.hasPrefix("relay.dock.capture.") {
+            let deviceId = String(actionId.dropFirst("relay.dock.capture.".count))
+            let downloads = NSHomeDirectory() + "/Downloads"
+            _ = try? await engine.execute(.capturePhoto(target: .device(deviceId), destinationFolder: downloads, lens: .back))
+            statusNotice = "Requested photo capture on phone."
+            try await publishDockWidget()
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.sftp.") {
+            let rest = String(actionId.dropFirst("relay.dock.sftp.".count))
+            let parts = rest.split(separator: ".", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return true }
+            let enable = (parts[0] == "on")
+            _ = try? await engine.execute(.setSftpEnabled(target: .device(parts[1]), enable: enable))
+            statusNotice = enable ? "Requested phone SFTP start." : "Requested phone SFTP stop."
+            try await publishDockWidget()
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.adb.") {
+            let deviceId = String(actionId.dropFirst("relay.dock.adb.".count))
+            _ = try? await engine.execute(.openAdbSetup(target: .device(deviceId)))
+            statusNotice = "Opened Wireless Debugging setup on phone."
+            try await publishDockWidget()
+            return true
+        }
+
         if actionId.hasPrefix("relay.dock.send.") {
             let deviceId = String(actionId.dropFirst("relay.dock.send.".count))
             _ = await auxiliaryLauncher.open(.sendFilePicker(deviceId: deviceId))
@@ -106,6 +175,35 @@ extension RelayExtensionController {
             _ = await auxiliaryLauncher.open(.photos(deviceId: deviceId))
             statusNotice = "Photos opened."
             try await publishDockWidget()
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.notif.clear.") {
+            let deviceId = String(actionId.dropFirst("relay.dock.notif.clear.".count))
+            _ = try? await engine.execute(.clearAllNotifications(target: .device(deviceId)))
+            statusNotice = "Cleared notifications."
+            try await publishDockWidget()
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.notif.dismiss.") {
+            let rest = String(actionId.dropFirst("relay.dock.notif.dismiss.".count))
+            let parts = rest.split(separator: ".", maxSplits: 1).map(String.init)
+            if parts.count == 2 {
+                _ = try? await engine.execute(.dismissNotification(deviceId: parts[0], key: parts[1]))
+                try await publishDockWidget()
+            }
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.clip.copy.") {
+            let rest = String(actionId.dropFirst("relay.dock.clip.copy.".count))
+            let parts = rest.split(separator: ".", maxSplits: 1).map(String.init)
+            if parts.count == 2 {
+                _ = try? await engine.execute(.copyClipboardItem(deviceId: parts[0], itemId: parts[1]))
+                statusNotice = "Copied to Mac clipboard."
+                try await publishDockWidget()
+            }
             return true
         }
 
@@ -129,6 +227,24 @@ extension RelayExtensionController {
                 _ = try? await engine.execute(.mediaCommand(target: .device(deviceId), command: kind, positionMs: nil))
                 statusNotice = "Media \(kind.rawValue) sent."
                 try await publishDockWidget()
+            }
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.call.") {
+            let rest = String(actionId.dropFirst("relay.dock.call.".count))
+            let parts = rest.split(separator: ".", maxSplits: 2).map(String.init)
+            if parts.count == 3 {
+                let kind: CallActionKind? = switch parts[0] {
+                case "answer": .answer
+                case "decline": .decline
+                case "hangup": .hangUp
+                default: nil
+                }
+                if let kind {
+                    _ = try? await engine.execute(.callAction(deviceId: parts[1], callId: parts[2], action: kind))
+                    try await publishDockWidget()
+                }
             }
             return true
         }

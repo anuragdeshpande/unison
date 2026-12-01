@@ -46,5 +46,10 @@ public enum RelayEventKind: Equatable, Sendable {
     case linkOpened(URL)
     case mirrorStateChanged(MirrorState)
     case photoThumbnailReady(photoId: String, url: URL)
+    case cameraCaptureUpdated(RelayCaptureSession)
+    case wallpaperUpdated(WallpaperUpdated, imagePath: String?)
+    case sftpStatusUpdated(SftpStatus)
+    case webcamStateUpdated(WebcamState)
+    case adbStatusUpdated(AdbStatus)
     case error(String)
 }

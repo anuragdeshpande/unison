@@ -135,6 +135,18 @@ public enum RelayCommand: Codable, Equatable, Sendable {
     case loadMorePhotos(deviceId: String)
     case requestPhotoThumbnails(deviceId: String, ids: [String])
     case fetchPhoto(deviceId: String, photoId: String, toCache: Bool)
+
+    case capturePhoto(target: DeviceTarget, destinationFolder: String, lens: CameraLens?)
+    case cancelPhotoCapture(deviceId: String, requestId: String)
+    case getExtensionsState(target: DeviceTarget)
+    case getWallpaper(target: DeviceTarget)
+    case setSftpEnabled(target: DeviceTarget, enable: Bool)
+    case startWebcam(deviceId: String, lens: CameraLens?, width: Int, height: Int, fps: Int)
+    case stopWebcam(deviceId: String)
+    case configureWebcam(deviceId: String, lens: CameraLens?, torch: Bool?)
+    case refreshAdb(target: DeviceTarget)
+    case openAdbSetup(target: DeviceTarget)
+    case pairAdb(deviceId: String, ip: String?, pairingPort: Int?, code: String?, connectPort: Int?)
 }
 
 /// Typed Layer 1 response returned by `RelayEngine.execute(_:)`.
@@ -158,4 +170,7 @@ public enum RelayCommandResult: Equatable, Sendable {
     case mirrorInputSent(Bool)
     case photos(deviceId: String, state: PhotosState)
     case photoFile(deviceId: String, photoId: String, path: String)
+    case extensionsState([String: DeviceExtensionsSnapshot])
+    case captureStarted([String: RelayCaptureSession])
+    case message(String)
 }

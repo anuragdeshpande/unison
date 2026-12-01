@@ -68,6 +68,11 @@ extension RelayEngine {
         case .getMirrorState, .startMirror, .stopMirror, .sendMirrorInput,
              .listPhotoAlbums, .queryPhotos, .loadMorePhotos, .requestPhotoThumbnails, .fetchPhoto:
             return try await executeMediaSurfaceCommand(command)
+
+        case .capturePhoto, .cancelPhotoCapture, .getExtensionsState, .getWallpaper,
+             .setSftpEnabled, .startWebcam, .stopWebcam, .configureWebcam,
+             .refreshAdb, .openAdbSetup, .pairAdb:
+            return try await executeV2ExtensionCommand(command)
         }
     }
 

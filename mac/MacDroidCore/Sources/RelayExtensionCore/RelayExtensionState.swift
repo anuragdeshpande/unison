@@ -2,20 +2,52 @@ import Foundation
 import MacDroidCore
 import RelayCore
 
+/// Major tabs inside the redesigned vertical-expanded Relay Dock Widget.
+public enum RelayDockTab: String, Codable, Equatable, CaseIterable, Sendable {
+    case phone
+    case notifications
+    case clipboard
+    case files
+    case photos
+
+    public var title: String {
+        switch self {
+        case .phone: return "Phone"
+        case .notifications: return "Notifications"
+        case .clipboard: return "Clipboard"
+        case .files: return "Files"
+        case .photos: return "Photos"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .phone: return "iphone"
+        case .notifications: return "bell"
+        case .clipboard: return "doc.on.clipboard"
+        case .files: return "folder"
+        case .photos: return "photo.on.rectangle"
+        }
+    }
+}
+
 /// Persistent extension-level settings synced alongside per-device `DevicePolicy` records.
 public struct RelayExtensionPersistentSettings: Codable, Equatable, Sendable {
     public var isEnabled: Bool
     public var selectedDeviceId: String?
     public var defaultPolicy: DevicePolicy
+    public var mockupRepoBaseURL: String?
 
     public init(
         isEnabled: Bool = true,
         selectedDeviceId: String? = nil,
-        defaultPolicy: DevicePolicy = DevicePolicy()
+        defaultPolicy: DevicePolicy = DevicePolicy(),
+        mockupRepoBaseURL: String? = nil
     ) {
         self.isEnabled = isEnabled
         self.selectedDeviceId = selectedDeviceId
         self.defaultPolicy = defaultPolicy
+        self.mockupRepoBaseURL = mockupRepoBaseURL
     }
 }
 
@@ -72,6 +104,7 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
     public let mutedApps: [PhoneApp]
     public let clipboardItemCount: Int
     public let finderQuickActionInstalled: Bool
+    public let finderCaptureQuickActionInstalled: Bool
     public let permissionWarning: String?
     public let statusNotice: String?
 
@@ -84,6 +117,7 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
         mutedApps: [PhoneApp],
         clipboardItemCount: Int,
         finderQuickActionInstalled: Bool = false,
+        finderCaptureQuickActionInstalled: Bool = false,
         permissionWarning: String? = nil,
         statusNotice: String? = nil
     ) {
@@ -95,6 +129,7 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
         self.mutedApps = mutedApps
         self.clipboardItemCount = clipboardItemCount
         self.finderQuickActionInstalled = finderQuickActionInstalled
+        self.finderCaptureQuickActionInstalled = finderCaptureQuickActionInstalled
         self.permissionWarning = permissionWarning
         self.statusNotice = statusNotice
     }

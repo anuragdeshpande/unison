@@ -155,4 +155,103 @@ extension RelayLiveActivityBuilder {
             "trailing": compactText(id: "\(activityId)_val", text: truncated(preview, limit: 24)),
         ]
     }
+
+    /// Guided Live System Event for Finder "Capture Photo from Phone with Relay" workflow.
+    public static func cameraCaptureActivity(
+        deviceId: String,
+        deviceName: String,
+        session: RelayCaptureSession,
+        cancelActionId: String?,
+        revealActionId: String?,
+        dismissActionId: String
+    ) -> [String: Any] {
+        let activityId = cameraCaptureActivityId(deviceId: deviceId, requestId: session.requestId)
+        let folderName = URL(fileURLWithPath: session.destinationFolder).lastPathComponent
+
+        let isFinished: Bool = switch session.state {
+        case .completed, .cancelled, .failed: true
+        case .openingCamera, .capturing, .uploading: false
+        }
+
+        let compactTrailing: [String: Any]
+        let guidanceText: String
+        switch session.state {
+        case .openingCamera:
+            compactTrailing = ["type": "badge", "id": "\(activityId)_state", "label": "Opening Camera", "tone": "accent"]
+            guidanceText = "Opening camera on \(deviceName). Snap a photo to save into \"\(folderName)\"."
+        case .capturing:
+            compactTrailing = ["type": "badge", "id": "\(activityId)_state", "label": "Take Photo", "tone": "accent"]
+            guidanceText = "Take a photo on \(deviceName) to save directly into \"\(folderName)\"."
+        case .uploading:
+            compactTrailing = ["type": "badge", "id": "\(activityId)_state", "label": "Uploading", "tone": "accent"]
+            guidanceText = "Transferring captured photo to \"\(folderName)\"…"
+        case .completed:
+            compactTrailing = ["type": "badge", "id": "\(activityId)_state", "label": "Saved", "tone": "success"]
+            let savedName = session.savedPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Photo"
+            guidanceText = "Saved \(savedName) in \"\(folderName)\"."
+        case .cancelled:
+            compactTrailing = ["type": "badge", "id": "\(activityId)_state", "label": "Cancelled", "tone": "neutral"]
+            guidanceText = "Remote photo capture was cancelled."
+        case .failed:
+            compactTrailing = ["type": "badge", "id": "\(activityId)_state", "label": "Failed", "tone": "destructive"]
+            guidanceText = session.message ?? "Could not capture photo from \(deviceName)."
+        }
+
+        var detailChildren: [[String: Any]] = [
+            ["type": "divider", "id": "\(activityId)_div", "style": "centered_partial"],
+            ["type": "text", "id": "\(activityId)_guide", "content": guidanceText, "style": "secondary", "bold": false],
+        ]
+
+        var buttons: [[String: Any]] = []
+        if !isFinished, let cancelActionId {
+            buttons.append([
+                "id": "\(activityId)_cancel",
+                "title": "Cancel Capture",
+                "icon": "xmark",
+                "action_id": cancelActionId,
+                "style": "plain",
+            ])
+        } else if session.state == .completed {
+            if let revealActionId {
+                buttons.append([
+                    "id": "\(activityId)_reveal",
+                    "title": "Reveal in Finder",
+                    "icon": "folder",
+                    "action_id": revealActionId,
+                    "style": "prominent",
+                ])
+            }
+            buttons.append([
+                "id": "\(activityId)_dismiss",
+                "title": "Dismiss",
+                "icon": "xmark",
+                "action_id": dismissActionId,
+                "style": "plain",
+            ])
+        } else {
+            buttons.append([
+                "id": "\(activityId)_dismiss",
+                "title": "Dismiss",
+                "icon": "xmark",
+                "action_id": dismissActionId,
+                "style": "plain",
+            ])
+        }
+        detailChildren.append([
+            "type": "button_group",
+            "id": "\(activityId)_actions",
+            "buttons": buttons,
+            "spacing": 8.0,
+            "alignment": "leading",
+        ])
+
+        return [
+            "id": activityId,
+            "is_persistent": !isFinished,
+            "duration_seconds": isFinished ? 5.0 : 86_400.0,
+            "leading": compactPair(id: "\(activityId)_lead", icon: "camera.viewfinder", text: "Capture · \(deviceName)"),
+            "trailing": compactTrailing,
+            "expanded": verticalStack(id: "\(activityId)_exp", children: detailChildren),
+        ]
+    }
 }

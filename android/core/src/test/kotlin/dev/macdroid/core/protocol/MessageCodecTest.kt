@@ -121,7 +121,28 @@ class MessageCodecTest {
     }
 
     @Test fun supportedFeaturesIncludeCalls() {
-        assertEquals(listOf("files", "notifications", "clipboard", "ring", "links", "media", "photos", "mirror", "control", "calls"), Features.SUPPORTED)
+        assertEquals(
+            listOf(
+                "files", "notifications", "clipboard", "ring", "links",
+                "media", "photos", "mirror", "control", "calls",
+                "camera_capture", "wallpaper", "sftp", "webcam", "wireless_debug",
+            ),
+            Features.SUPPORTED,
+        )
+    }
+
+    @Test fun relayV2MessagesRoundTrip() {
+        val list = listOf(
+            Message.CameraCaptureRequest(CameraCaptureRequestBody("cap-1", "Desktop", CameraLens.Front)),
+            Message.CameraCaptureStatus(CameraCaptureStatusBody("cap-1", CameraCaptureState.Uploading, "cap-1")),
+            Message.WallpaperUpdated(WallpaperUpdatedBody("sha", 200, 400, "image/jpeg", primaryHex = "#1A2B3C")),
+            Message.SftpStatus(SftpStatusBody(true, "192.168.1.50", 2222, "relay", rootLabel = "Downloads", readOnly = false)),
+            Message.WebcamState(WebcamStateBody(true, CameraLens.Back, 1280, 720, 30)),
+            Message.AdbStatus(AdbStatusBody(true, true, "192.168.1.50", 39481, 41235)),
+        )
+        for (msg in list) {
+            assertEquals(msg, MessageCodec.decode(MessageCodec.encode(msg)))
+        }
     }
 
     @Test fun inputFixturesDecode() {

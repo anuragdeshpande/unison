@@ -29,6 +29,11 @@ public enum DeviceCapability: String, Codable, Hashable, CaseIterable, Sendable 
     case ring
     case media
     case links
+    case cameraCapture
+    case wallpaper
+    case sftp
+    case webcam
+    case wirelessDebug
 
     public static func fromProtocolFeatures(_ features: [String]) -> Set<DeviceCapability> {
         var result: Set<DeviceCapability> = []
@@ -44,6 +49,11 @@ public enum DeviceCapability: String, Codable, Hashable, CaseIterable, Sendable 
             case Feature.ring: result.insert(.ring)
             case Feature.media: result.insert(.media)
             case Feature.links: result.insert(.links)
+            case Feature.cameraCapture: result.insert(.cameraCapture)
+            case Feature.wallpaper: result.insert(.wallpaper)
+            case Feature.sftp: result.insert(.sftp)
+            case Feature.webcam: result.insert(.webcam)
+            case Feature.wirelessDebug: result.insert(.wirelessDebug)
             default: break
             }
         }

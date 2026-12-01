@@ -55,7 +55,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.macdroid.app.BuildConfig
+import dev.macdroid.app.graph
 import dev.macdroid.app.ui.disclosure.Gated
+import dev.macdroid.core.sftp.SftpAccessScope
 import dev.macdroid.app.ui.disclosure.rememberDisclosed
 import dev.macdroid.app.ui.presentation.PhotosAccessText
 import dev.macdroid.app.ui.setup.openAppSettings
@@ -64,7 +66,13 @@ import dev.macdroid.app.ui.tour.TourTarget
 import dev.macdroid.app.ui.tour.tourTarget
 
 @Composable
-fun SettingsScreen(onForget: () -> Unit, onShowTour: () -> Unit = {}, viewModel: SettingsViewModel = viewModel(), filesViewModel: FilesSettingsViewModel = viewModel()) {
+fun SettingsScreen(
+    onForget: () -> Unit,
+    onShowTour: () -> Unit = {},
+    onOpenWirelessDebug: () -> Unit = {},
+    viewModel: SettingsViewModel = viewModel(),
+    filesViewModel: FilesSettingsViewModel = viewModel(),
+) {
     val context = LocalContext.current
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
@@ -93,6 +101,16 @@ fun SettingsScreen(onForget: () -> Unit, onShowTour: () -> Unit = {}, viewModel:
     LaunchedEffect(ui.controlOn) { if (ui.controlOn) tour?.skipGroup(4) }
     val askMicrophone = rememberDisclosed(Gated.Microphone) { context.openAppSettings() }
     val askCalls = rememberDisclosed(Gated.Calls) { callsPermission.launch(android.Manifest.permission.CALL_PHONE) }
+    val appGraph = context.graph
+    val wallpaperEnabled by appGraph.wallpaperBridge.enabled.collectAsStateWithLifecycle()
+    val sftpConfig by appGraph.sftpPrefs.config.collectAsStateWithLifecycle()
+    val sftpStatus by appGraph.sftpServer.status.collectAsStateWithLifecycle()
+    val adbStatus by appGraph.wirelessDebugManager.status.collectAsStateWithLifecycle()
+    val sftpFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            appGraph.sftpServer.setScope(SftpAccessScope.CustomFolder, customPath = uri.toString())
+        }
+    }
     var showMac by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
 
@@ -173,6 +191,77 @@ fun SettingsScreen(onForget: () -> Unit, onShowTour: () -> Unit = {}, viewModel:
                 supportingContent = { Text(if (ui.callsAllowed) "Allowed" else "Off: tap to allow") },
                 leadingContent = { Icon(Icons.Rounded.Call, contentDescription = null) },
                 modifier = Modifier.clickable { if (!ui.callsAllowed) askCalls() },
+            )
+        }
+        item { SectionHeader("Relay Extensions") }
+        item {
+            ListItem(
+                headlineContent = { Text("Share wallpaper with Mac") },
+                supportingContent = { Text(if (wallpaperEnabled) "Syncs wallpaper & theme palette to Relay Dock Widget" else "Off") },
+                leadingContent = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
+                trailingContent = { Switch(checked = wallpaperEnabled, onCheckedChange = appGraph.wallpaperBridge::setEnabled) },
+            )
+        }
+        item {
+            ListItem(
+                headlineContent = { Text("Local SFTP File Server") },
+                supportingContent = {
+                    val subtitle = if (sftpStatus.enabled) {
+                        "${sftpStatus.host}:${sftpStatus.port} · ${sftpStatus.rootLabel} · user ${sftpStatus.username}"
+                    } else {
+                        "Access ${sftpConfig.scope.label} over local Wi-Fi"
+                    }
+                    Text(subtitle)
+                },
+                leadingContent = { Icon(Icons.Rounded.Folder, contentDescription = null) },
+                trailingContent = { Switch(checked = sftpConfig.enabled, onCheckedChange = appGraph.sftpServer::setEnabled) },
+            )
+        }
+        item {
+            ListItem(
+                headlineContent = { Text("SFTP Access Level (${sftpConfig.scope.label})") },
+                supportingContent = {
+                    Text(
+                        buildString {
+                            append("Tap to cycle scope (Relay Folder → Downloads → Custom)")
+                            sftpStatus.password?.let { append(" · pass: $it") }
+                        },
+                    )
+                },
+                trailingContent = {
+                    TextButton(onClick = { sftpFolderPicker.launch(null) }) { Text("Pick Folder") }
+                },
+                modifier = Modifier.clickable {
+                    val next = when (sftpConfig.scope) {
+                        SftpAccessScope.RelayFolder -> SftpAccessScope.Downloads
+                        SftpAccessScope.Downloads -> SftpAccessScope.CustomFolder
+                        SftpAccessScope.CustomFolder -> SftpAccessScope.RelayFolder
+                    }
+                    appGraph.sftpServer.setScope(next)
+                },
+            )
+        }
+        item {
+            ListItem(
+                headlineContent = { Text("SFTP Read-Only Access") },
+                supportingContent = { Text(if (sftpConfig.readOnly) "Writes blocked by Relay access policy" else "Mac can read and write within chosen folder") },
+                trailingContent = { Switch(checked = sftpConfig.readOnly, onCheckedChange = appGraph.sftpServer::setReadOnly) },
+            )
+        }
+        item {
+            ListItem(
+                headlineContent = { Text("Wireless Debugging (ADB)") },
+                supportingContent = {
+                    val summary = when {
+                        !adbStatus.developerOptionsEnabled -> "Guided setup: Enable Developer Options"
+                        !adbStatus.wirelessDebugEnabled -> "Step 2: Enable Wireless Debugging"
+                        adbStatus.ip != null && adbStatus.connectPort != null -> "Ready at ${adbStatus.ip}:${adbStatus.connectPort}"
+                        else -> "Enabled · Waiting for Wi-Fi port"
+                    }
+                    Text(summary)
+                },
+                leadingContent = { Icon(Icons.Rounded.Shield, contentDescription = null) },
+                modifier = Modifier.clickable { onOpenWirelessDebug() },
             )
         }
         item { SectionHeader("Setup") }

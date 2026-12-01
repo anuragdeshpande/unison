@@ -85,6 +85,11 @@ public struct RelayEventSummary: Codable, Equatable, Sendable {
         case .linkOpened(let url): ("linkOpened", url.absoluteString)
         case .mirrorStateChanged(let state): ("mirrorStateChanged", "\(state.phase)")
         case .photoThumbnailReady(let photoId, _): ("photoThumbnailReady", photoId)
+        case .cameraCaptureUpdated(let session): ("cameraCaptureUpdated", "\(session.requestId): \(session.state.rawValue)")
+        case .wallpaperUpdated(let wp, _): ("wallpaperUpdated", "\(wp.width)x\(wp.height) \(wp.primaryHex)")
+        case .sftpStatusUpdated(let sftp): ("sftpStatusUpdated", sftp.enabled ? "\(sftp.host):\(sftp.port)" : "disabled")
+        case .webcamStateUpdated(let cam): ("webcamStateUpdated", cam.active ? "active" : "stopped")
+        case .adbStatusUpdated(let adb): ("adbStatusUpdated", adb.wirelessDebugEnabled ? "enabled" : "disabled")
         case .error(let msg): ("error", msg)
         }
         return RelayEventSummary(
@@ -192,6 +197,9 @@ public enum RelayControlResultPayload: Codable, Equatable, Sendable {
     case mirrorInputSent(Bool)
     case photos(deviceId: String, state: PhotosSummaryDTO)
     case photoFile(deviceId: String, photoId: String, path: String)
+    case extensionsState([String: DeviceExtensionsSnapshot])
+    case captureStarted([String: RelayCaptureSession])
+    case message(String)
 
     public static func from(_ result: RelayCommandResult) -> RelayControlResultPayload {
         switch result {
@@ -284,6 +292,12 @@ public enum RelayControlResultPayload: Codable, Equatable, Sendable {
             ))
         case .photoFile(let deviceId, let photoId, let path):
             return .photoFile(deviceId: deviceId, photoId: photoId, path: path)
+        case .extensionsState(let map):
+            return .extensionsState(map)
+        case .captureStarted(let map):
+            return .captureStarted(map)
+        case .message(let text):
+            return .message(text)
         }
     }
 }

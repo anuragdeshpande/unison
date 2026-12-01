@@ -103,8 +103,12 @@ import Testing
         #expect(throws: MessageCodecError.malformed) { try MessageCodec.decode(text) }
     }
 
-    @Test func supportedFeaturesIncludeCalls() {
-        #expect(ProtocolInfo.features == [Feature.files, Feature.notifications, Feature.clipboard, Feature.ring, Feature.links, Feature.media, Feature.photos, Feature.mirror, Feature.control, Feature.calls])
+    @Test func supportedFeaturesIncludeCallsAndRelayExtensions() {
+        #expect(ProtocolInfo.features == [
+            Feature.files, Feature.notifications, Feature.clipboard, Feature.ring, Feature.links,
+            Feature.media, Feature.photos, Feature.mirror, Feature.control, Feature.calls,
+            Feature.cameraCapture, Feature.wallpaper, Feature.sftp, Feature.webcam, Feature.wirelessDebug,
+        ])
     }
 
     @Test func inputFixturesDecode() throws {

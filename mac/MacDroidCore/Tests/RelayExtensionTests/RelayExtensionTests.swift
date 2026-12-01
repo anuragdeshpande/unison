@@ -261,4 +261,177 @@ final class RelayExtensionTests: XCTestCase {
         XCTAssertEqual(first.fingerprint, second.fingerprint)
         XCTAssertEqual(first.certificateDER, second.certificateDER)
     }
+
+    func testRedesignedDockWidgetMockupHoverAndAdaptiveSegmentedTabs() throws {
+        let singlePhone = DeviceSnapshot(
+            id: "pixel-9",
+            fingerprint: "aa11",
+            name: "Pixel 9 Pro",
+            alias: nil,
+            displayName: "Pixel 9 Pro",
+            model: "Pixel 9",
+            platform: .android,
+            isDefault: true,
+            connected: true,
+            battery: 84,
+            charging: true,
+            capabilities: [.files, .notifications, .clipboard, .calls, .photos, .mirror, .ring],
+            activeTransferCount: 0,
+            unreadNotificationCount: 1,
+            hasActiveCall: false,
+            isMirroring: false,
+            isRinging: false,
+            lastSeenAt: nil
+        )
+        let secondPhone = DeviceSnapshot(
+            id: "galaxy-s25",
+            fingerprint: "bb22",
+            name: "Galaxy S25",
+            alias: nil,
+            displayName: "Galaxy S25",
+            model: "Samsung Galaxy S25",
+            platform: .android,
+            isDefault: false,
+            connected: true,
+            battery: 61,
+            charging: false,
+            capabilities: [.files, .notifications, .clipboard],
+            activeTransferCount: 0,
+            unreadNotificationCount: 0,
+            hasActiveCall: false,
+            isMirroring: false,
+            isRinging: false,
+            lastSeenAt: nil
+        )
+
+        // 1. External mockup catalog never points into bundle assets; uses configured or github raw repo URL
+        let cacheDir = try makeTempDir()
+        let mockup = DeviceMockupCatalog.resolve(
+            model: "Pixel 9",
+            platform: .android,
+            repoBaseURL: "https://example.com/device-mockups",
+            cacheDirectory: cacheDir
+        )
+        XCTAssertEqual(mockup.remoteURL, "https://example.com/device-mockups/Pixel/Pixel-portrait.png")
+        XCTAssertNil(mockup.localCachedPath)
+
+        // 2. Single-phone vertical expanded shows external mockup + bottom AdaptiveSegmentedPillBar tabs
+        let singleSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [singlePhone],
+            selectedDeviceId: singlePhone.id,
+            activeTab: .notifications,
+            mockupRepoBaseURL: "https://example.com/device-mockups"
+        ))
+        let singleJSON = String(data: try JSONSerialization.data(withJSONObject: singleSpec), encoding: .utf8) ?? ""
+        XCTAssertTrue(singleJSON.contains("relay_dock_phone_mockup"))
+        XCTAssertFalse(singleJSON.contains("relay_dock_switcher"))
+        XCTAssertTrue(singleJSON.contains("relay_dock_hover_battery"))
+        XCTAssertTrue(singleJSON.contains("84% ⚡"))
+        XCTAssertTrue(singleJSON.contains("relay_dock_bottom_nav"))
+        XCTAssertTrue(singleJSON.contains("\"compact_labels\":true"))
+        for tab in RelayDockTab.allCases {
+            XCTAssertTrue(singleJSON.contains("\"\(tab.rawValue)\""), "Missing Dock tab \(tab.rawValue)")
+            XCTAssertTrue(singleJSON.contains("\"\(tab.title)\""), "Missing Dock tab title \(tab.title)")
+        }
+
+        // 3. Multi-phone vertical expanded renders top-center phone switcher instead of single-phone mockup
+        let multiSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [singlePhone, secondPhone],
+            selectedDeviceId: secondPhone.id,
+            activeTab: .files
+        ))
+        let multiJSON = String(data: try JSONSerialization.data(withJSONObject: multiSpec), encoding: .utf8) ?? ""
+        XCTAssertTrue(multiJSON.contains("relay_dock_switcher"))
+        XCTAssertFalse(multiJSON.contains("relay_dock_phone_mockup"))
+        XCTAssertTrue(multiJSON.contains("relay_dock_files_capture"))
+    }
+
+    func testFinderCaptureQuickActionAndGuidedLiveSystemEvent() throws {
+        let servicesDir = try makeTempDir()
+        XCTAssertFalse(RelayFinderCaptureQuickActionInstaller.isInstalled(in: servicesDir))
+        let installedURL = try RelayFinderCaptureQuickActionInstaller.install(
+            relayBinaryPath: "/usr/local/bin/relay",
+            servicesDirectory: servicesDir
+        )
+        XCTAssertTrue(RelayFinderCaptureQuickActionInstaller.isInstalled(in: servicesDir))
+        let wflowText = try String(contentsOf: installedURL.appending(path: "Contents/document.wflow"), encoding: .utf8)
+        XCTAssertTrue(wflowText.contains("camera capture --dest"))
+
+        try RelayFinderCaptureQuickActionInstaller.uninstall(servicesDirectory: servicesDir)
+        XCTAssertFalse(RelayFinderCaptureQuickActionInstaller.isInstalled(in: servicesDir))
+
+        let capturingSession = RelayCaptureSession(
+            requestId: "cap-1",
+            deviceId: "pixel-9",
+            destinationFolder: "/Users/test/Desktop/Shots",
+            state: .capturing
+        )
+        let activeEvent = RelayLiveActivityBuilder.cameraCaptureActivity(
+            deviceId: "pixel-9",
+            deviceName: "Pixel 9",
+            session: capturingSession,
+            cancelActionId: "relay.camera.cancel.1",
+            revealActionId: nil,
+            dismissActionId: "relay.activity.dismiss.1"
+        )
+        XCTAssertEqual(activeEvent["is_persistent"] as? Bool, true)
+        let activeJSON = String(data: try JSONSerialization.data(withJSONObject: activeEvent), encoding: .utf8) ?? ""
+        XCTAssertTrue(activeJSON.contains("Take Photo"))
+        XCTAssertTrue(activeJSON.contains("Shots"))
+        XCTAssertTrue(activeJSON.contains("Cancel Capture"))
+
+        let completedSession = RelayCaptureSession(
+            requestId: "cap-1",
+            deviceId: "pixel-9",
+            destinationFolder: "/Users/test/Desktop/Shots",
+            state: .completed,
+            savedPath: "/Users/test/Desktop/Shots/Relay_Photo_01.jpg"
+        )
+        let doneEvent = RelayLiveActivityBuilder.cameraCaptureActivity(
+            deviceId: "pixel-9",
+            deviceName: "Pixel 9",
+            session: completedSession,
+            cancelActionId: nil,
+            revealActionId: "relay.camera.reveal.1",
+            dismissActionId: "relay.activity.dismiss.1"
+        )
+        XCTAssertEqual(doneEvent["is_persistent"] as? Bool, false)
+        let doneJSON = String(data: try JSONSerialization.data(withJSONObject: doneEvent), encoding: .utf8) ?? ""
+        XCTAssertTrue(doneJSON.contains("Reveal in Finder"))
+        XCTAssertTrue(doneJSON.contains("Relay_Photo_01.jpg"))
+    }
+
+    func testRelayV2CLIParserAndProtocolRoundTrip() throws {
+        let captureOp = try RelayCLIParser.parse(["camera", "capture", "--dest", "/tmp/shots", "--lens", "front"])
+        guard case .command(let cmd, _, _) = captureOp,
+              case .capturePhoto(_, let dest, let lens) = cmd else {
+            return XCTFail("Expected capturePhoto command")
+        }
+        XCTAssertEqual(dest, "/tmp/shots")
+        XCTAssertEqual(lens, .front)
+
+        let adbOp = try RelayCLIParser.parse(["adb", "pair", "pixel-9", "--code", "123456", "--port", "41235"])
+        guard case .command(let adbCmd, _, _) = adbOp,
+              case .pairAdb(let dev, _, let port, let code, _) = adbCmd else {
+            return XCTFail("Expected pairAdb command")
+        }
+        XCTAssertEqual(dev, "pixel-9")
+        XCTAssertEqual(port, 41235)
+        XCTAssertEqual(code, "123456")
+
+        let messages: [Message] = [
+            .cameraCaptureRequest(CameraCaptureRequest(requestId: "r1", destinationHint: "Desktop", lens: .back)),
+            .wallpaperUpdated(WallpaperUpdated(sha256: "abc", width: 200, height: 400, mime: "image/jpeg", primaryHex: "#1A2B3C")),
+            .sftpStatus(SftpStatus(enabled: true, host: "192.168.1.50", port: 2222, username: "relay", rootLabel: "Downloads", readOnly: false)),
+            .webcamState(WebcamState(active: true, lens: .back, width: 1280, height: 720, fps: 30)),
+            .adbStatus(AdbStatus(developerOptionsEnabled: true, wirelessDebugEnabled: true, ip: "192.168.1.50", connectPort: 39481)),
+        ]
+        for msg in messages {
+            let encoded = try MessageCodec.encode(msg)
+            let decoded = try MessageCodec.decode(encoded)
+            XCTAssertEqual(decoded, msg)
+        }
+    }
 }

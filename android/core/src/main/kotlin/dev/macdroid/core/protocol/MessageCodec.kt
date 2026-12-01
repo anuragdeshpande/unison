@@ -70,6 +70,21 @@ object MessageCodec {
             is Message.CallAction -> "call.action" to json.encodeToJsonElement(CallActionBody.serializer(), message.body)
             is Message.CallDial -> "call.dial" to json.encodeToJsonElement(CallDialBody.serializer(), message.body)
             is Message.CallError -> "call.error" to json.encodeToJsonElement(CallErrorBody.serializer(), message.body)
+            is Message.CameraCaptureRequest -> "camera.capture.request" to json.encodeToJsonElement(CameraCaptureRequestBody.serializer(), message.body)
+            is Message.CameraCaptureStatus -> "camera.capture.status" to json.encodeToJsonElement(CameraCaptureStatusBody.serializer(), message.body)
+            is Message.CameraCaptureCancel -> "camera.capture.cancel" to json.encodeToJsonElement(CameraCaptureCancelBody.serializer(), message.body)
+            Message.WallpaperGet -> "wallpaper.get" to JsonObject(emptyMap())
+            is Message.WallpaperUpdated -> "wallpaper.updated" to json.encodeToJsonElement(WallpaperUpdatedBody.serializer(), message.body)
+            is Message.SftpStatus -> "sftp.status" to json.encodeToJsonElement(SftpStatusBody.serializer(), message.body)
+            is Message.SftpControl -> "sftp.control" to json.encodeToJsonElement(SftpControlBody.serializer(), message.body)
+            is Message.WebcamStart -> "webcam.start" to json.encodeToJsonElement(WebcamStartBody.serializer(), message.body)
+            Message.WebcamStop -> "webcam.stop" to JsonObject(emptyMap())
+            is Message.WebcamConfig -> "webcam.config" to json.encodeToJsonElement(WebcamConfigBody.serializer(), message.body)
+            is Message.WebcamState -> "webcam.state" to json.encodeToJsonElement(WebcamStateBody.serializer(), message.body)
+            is Message.AdbStatus -> "adb.status" to json.encodeToJsonElement(AdbStatusBody.serializer(), message.body)
+            Message.AdbRefresh -> "adb.refresh" to JsonObject(emptyMap())
+            Message.AdbOpenSetup -> "adb.open_setup" to JsonObject(emptyMap())
+            is Message.AdbPairCode -> "adb.pair_code" to json.encodeToJsonElement(AdbPairCodeBody.serializer(), message.body)
             is Message.Unknown -> throw IllegalArgumentException("cannot encode unknown message type ${message.type}")
         }
         return buildJsonObject {
@@ -136,6 +151,21 @@ object MessageCodec {
                 "call.action" -> Message.CallAction(json.decodeFromJsonElement(CallActionBody.serializer(), body))
                 "call.dial" -> Message.CallDial(json.decodeFromJsonElement(CallDialBody.serializer(), body))
                 "call.error" -> Message.CallError(json.decodeFromJsonElement(CallErrorBody.serializer(), body))
+                "camera.capture.request" -> Message.CameraCaptureRequest(json.decodeFromJsonElement(CameraCaptureRequestBody.serializer(), body))
+                "camera.capture.status" -> Message.CameraCaptureStatus(json.decodeFromJsonElement(CameraCaptureStatusBody.serializer(), body))
+                "camera.capture.cancel" -> Message.CameraCaptureCancel(json.decodeFromJsonElement(CameraCaptureCancelBody.serializer(), body))
+                "wallpaper.get" -> Message.WallpaperGet
+                "wallpaper.updated" -> Message.WallpaperUpdated(json.decodeFromJsonElement(WallpaperUpdatedBody.serializer(), body))
+                "sftp.status" -> Message.SftpStatus(json.decodeFromJsonElement(SftpStatusBody.serializer(), body))
+                "sftp.control" -> Message.SftpControl(json.decodeFromJsonElement(SftpControlBody.serializer(), body))
+                "webcam.start" -> Message.WebcamStart(json.decodeFromJsonElement(WebcamStartBody.serializer(), body))
+                "webcam.stop" -> Message.WebcamStop
+                "webcam.config" -> Message.WebcamConfig(json.decodeFromJsonElement(WebcamConfigBody.serializer(), body))
+                "webcam.state" -> Message.WebcamState(json.decodeFromJsonElement(WebcamStateBody.serializer(), body))
+                "adb.status" -> Message.AdbStatus(json.decodeFromJsonElement(AdbStatusBody.serializer(), body))
+                "adb.refresh" -> Message.AdbRefresh
+                "adb.open_setup" -> Message.AdbOpenSetup
+                "adb.pair_code" -> Message.AdbPairCode(json.decodeFromJsonElement(AdbPairCodeBody.serializer(), body))
                 else -> Message.Unknown(type)
             }
         } catch (e: IllegalArgumentException) { // includes SerializationException

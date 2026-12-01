@@ -142,10 +142,26 @@ extension RelayExtensionController {
                     servicesDirectory: finderServicesDirectory,
                     stateDirectory: stateRoot
                 )
-                statusNotice = "Finder Quick Action installed."
+                statusNotice = "Finder Send Quick Action installed."
             } else {
                 try? RelayFinderQuickActionInstaller.uninstall(servicesDirectory: finderServicesDirectory)
-                statusNotice = "Finder Quick Action removed."
+                statusNotice = "Finder Send Quick Action removed."
+            }
+            return
+        }
+
+        if actionId == "relay.files.finder_capture_action" {
+            let enable = boolValue(value) ?? false
+            if enable {
+                _ = try? RelayFinderCaptureQuickActionInstaller.install(
+                    relayBinaryPath: relayBinaryPath,
+                    servicesDirectory: finderServicesDirectory,
+                    stateDirectory: stateRoot
+                )
+                statusNotice = "Finder Capture Photo Quick Action installed."
+            } else {
+                try? RelayFinderCaptureQuickActionInstaller.uninstall(servicesDirectory: finderServicesDirectory)
+                statusNotice = "Finder Capture Photo Quick Action removed."
             }
             return
         }

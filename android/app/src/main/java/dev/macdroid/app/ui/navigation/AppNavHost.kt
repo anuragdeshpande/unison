@@ -22,16 +22,19 @@ import dev.macdroid.app.platform.Permissions
 import dev.macdroid.app.service.ConnectionService
 import dev.macdroid.app.ui.PromptRules
 import dev.macdroid.app.ui.main.MainScreen
+import dev.macdroid.app.ui.debug.WirelessDebugSetupScreen
 import dev.macdroid.app.ui.setup.SetupScreen
 import dev.macdroid.app.ui.setup.SetupViewModel
 import dev.macdroid.app.ui.tour.CoachMarkHost
 import dev.macdroid.app.ui.tour.LocalTour
 import dev.macdroid.app.ui.tour.TourController
 import dev.macdroid.core.connection.ConnectionState
+import dev.macdroid.core.protocol.Message
 
 object Routes {
     const val SETUP = "setup"
     const val MAIN = "main"
+    const val WIRELESS_DEBUG = "wireless_debug"
 }
 
 /** Top level: the setup wizard whenever something required is missing, otherwise the main app. */
@@ -74,16 +77,29 @@ fun AppNavHost(graph: AppGraph) {
             postNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    LaunchedEffect(graph) {
+        graph.connectionManager.incoming.collect { message ->
+            if (message is Message.AdbOpenSetup) {
+                nav.navigate(Routes.WIRELESS_DEBUG) { launchSingleTop = true }
+            }
+        }
+    }
 
     CompositionLocalProvider(LocalTour provides tour) {
         CoachMarkHost(tour) {
             NavHost(nav, startDestination = start) {
                 composable(Routes.SETUP) { SetupScreen(setupViewModel) }
                 composable(Routes.MAIN) {
-                    MainScreen(onForget = {
-                        forgetMac(context, graph)
-                        setupViewModel.refresh()
-                    })
+                    MainScreen(
+                        onForget = {
+                            forgetMac(context, graph)
+                            setupViewModel.refresh()
+                        },
+                        onOpenWirelessDebug = { nav.navigate(Routes.WIRELESS_DEBUG) { launchSingleTop = true } },
+                    )
+                }
+                composable(Routes.WIRELESS_DEBUG) {
+                    WirelessDebugSetupScreen(onBack = { nav.popBackStack() })
                 }
             }
         }

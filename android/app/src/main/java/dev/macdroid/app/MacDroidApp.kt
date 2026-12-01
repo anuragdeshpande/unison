@@ -18,6 +18,10 @@ import dev.macdroid.app.platform.extras.MediaWatcher
 import dev.macdroid.app.platform.notifications.NotificationBridge
 import dev.macdroid.app.platform.mirror.MirrorBridge
 import dev.macdroid.app.platform.photos.PhotosBridge
+import dev.macdroid.app.platform.debug.WirelessDebugManager
+import dev.macdroid.app.platform.sftp.ScopedSftpServer
+import dev.macdroid.app.platform.sftp.SftpPrefs
+import dev.macdroid.app.platform.wallpaper.WallpaperBridge
 import dev.macdroid.core.connection.ConnectionManager
 import dev.macdroid.core.connection.ConnectionState
 import dev.macdroid.core.pairing.PairingClient
@@ -99,6 +103,12 @@ class AppGraph(private val context: Context) {
 
     /** Screen mirroring for the Mac (Plan 7); runs for the whole process. */
     val mirrorBridge = MirrorBridge(context, connectionManager, pairingStore, appScope).also { it.start() }
+
+    /** Relay v2 Extensions: Wallpaper listener, Scoped SFTP server, Wireless Debugging monitor. */
+    val wallpaperBridge = WallpaperBridge(context, connectionManager, appScope).also { it.start() }
+    val sftpPrefs = SftpPrefs(context)
+    val sftpServer = ScopedSftpServer(context, sftpPrefs, connectionManager, appScope).also { it.startBridge() }
+    val wirelessDebugManager = WirelessDebugManager(context, connectionManager, appScope).also { it.start() }
 
     fun pairingClient() = PairingClient(identity, httpClient)
 }
