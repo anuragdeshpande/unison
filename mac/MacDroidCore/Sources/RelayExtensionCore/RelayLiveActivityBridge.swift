@@ -28,6 +28,7 @@ extension RelayExtensionController {
 
     func handleRelayEvent(_ event: RelayEvent) async {
         guard settingsStore.current.isEnabled else { return }
+        refreshDockWidgetIfNeeded(for: event.kind)
         let pairedCount = await engine.currentSnapshots().count
         let multiDevice = pairedCount > 1
         let entity = await engine.registry.entity(id: event.deviceId)

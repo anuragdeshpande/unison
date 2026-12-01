@@ -4,6 +4,14 @@ Newest first. Every change to the repo adds an entry here (see "Keep the handoff
 
 Format: `## YYYY-MM-DD — title`, then what changed, why, the branch or commits, and how it was verified.
 
+## 2026-11-30 — Relay: 3-State Dock Widgets, Auxiliary Mirror Surface & Polish (#208) (main)
+- **What:**
+  - Added `RelayDockWidgetBuilder` & `RelayDockWidgetBridge` emitting Archipelago `set_dock_widget` / `clear_dock_widget` specs across `default_square` (status/battery badge), `hover_expanded` (active phone + Mirror/Ring/Send actions), and `vertical_expanded` (multi-device switcher, Mirror/Ring/Send/Photos actions, live Phone Media controls, Quick Clipboard form, Quick Dialer form).
+  - Added `RelayMirrorSurface` (`RelayAuxiliarySurfaceLauncher` + `RelayMirrorInputBridge` reusing `MacDroidCore` `InputMapper`/`MirrorKeys` for normalized pointer, scroll, and keyboard translation).
+  - Verified native macOS SF Symbols availability (`iphone.and.arrow.left.and.arrow.right`, `iphone.radiowaves.left.and.right`, etc.) and file-length limits (`<= 345` lines across all files).
+- **Why:** Provide fast 3-state Dock Widget control over multi-phone Relay sessions, decoupled Mirror/Photos triggers, and consistent Archipelago visual polish (`anuragdeshpande/archipelago-universal#208`).
+- **Verified:** `swift test --package-path mac/MacDroidCore` (377/377 `MacDroidCoreTests`, 8/8 `RelayCoreTests`, 5/5 `RelayExtensionTests` including `RelayDockWidgetTests` passed with 0 warnings); cross-repo live Dock Widget E2E verified via `SurfaceCoreTests`.
+
 ## 2026-11-30 — Relay: Live System Events & Live Activity Integration (#207) (main)
 - **What:**
   - Added `RelayLiveActivityBuilder`, `RelayLiveActivityBuilder+Events`, and `RelayLiveActivityBridge` subscribing to `RelayEngine.events` and emitting `set_live_activity` / targeted `clear_live_activity` frames across notifications, calls, file transfers, Ring Phone, battery alerts, connection changes, and clipboard receipts.

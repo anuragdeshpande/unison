@@ -14,6 +14,7 @@ public actor RelayExtensionController {
     let copyToPasteboard: @Sendable (String) -> Void
     let openFileURL: @Sendable (URL) -> Void
     let revealFileURL: @Sendable (URL) -> Void
+    let auxiliaryLauncher: any RelayAuxiliarySurfaceLauncher
 
     private var controlServer: RelayControlServer?
     private var networkEnabled: Bool
@@ -48,7 +49,8 @@ public actor RelayExtensionController {
         revealFileURL: @escaping @Sendable (URL) -> Void = { url in
             guard ProcessInfo.processInfo.environment["RELAY_DISABLE_WORKSPACE"] != "1" else { return }
             NSWorkspace.shared.activateFileViewerSelecting([url])
-        }
+        },
+        auxiliaryLauncher: any RelayAuxiliarySurfaceLauncher = NoopRelayAuxiliarySurfaceLauncher()
     ) {
         self.engine = engine
         self.stateRoot = stateRoot
@@ -59,6 +61,7 @@ public actor RelayExtensionController {
         self.copyToPasteboard = copyToPasteboard
         self.openFileURL = openFileURL
         self.revealFileURL = revealFileURL
+        self.auxiliaryLauncher = auxiliaryLauncher
     }
 
     public func start() async throws {
@@ -67,6 +70,7 @@ public actor RelayExtensionController {
             try await startRuntimeServices()
         }
         try await publishSettingsPane()
+        try await publishDockWidget()
     }
 
     public func stop() async {
@@ -81,6 +85,7 @@ public actor RelayExtensionController {
         } else {
             await stopRuntimeServices()
         }
+        try await publishDockWidget()
     }
 
     public func currentSnapshot() async -> RelaySettingsSnapshot {

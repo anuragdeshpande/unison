@@ -73,7 +73,8 @@ final class RelayExtensionTests: XCTestCase {
 
         try await controller.start()
         let initial = try capture.popAll()
-        XCTAssertEqual(initial.count, 2)
+        XCTAssertEqual(initial.count, 3)
+        XCTAssertEqual(initial[2]["method"] as? String, "set_dock_widget")
 
         // 1. Handshake
         let handshake = initial[0]
@@ -155,7 +156,11 @@ final class RelayExtensionTests: XCTestCase {
         // Pair button opens QR code image
         let pairData = try JSONSerialization.data(withJSONObject: ["name": "button_clicked", "action_id": "relay.pairing.open"])
         try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "button_clicked", payloadData: pairData))
-        let pairPane = try XCTUnwrap(try capture.popAll().last?["payload"] as? [String: Any])
+        let pairPane = try XCTUnwrap(
+            try capture.popAll()
+                .filter { ($0["method"] as? String) == "set_settings_pane" }
+                .last?["payload"] as? [String: Any]
+        )
         let pairJSON = String(data: try JSONSerialization.data(withJSONObject: pairPane), encoding: .utf8) ?? ""
         XCTAssertTrue(pairJSON.contains("relay_pairing_qr"))
         XCTAssertTrue(pairJSON.contains("data:image\\/png;base64,") || pairJSON.contains("data:image/png;base64,"))
@@ -196,7 +201,11 @@ final class RelayExtensionTests: XCTestCase {
             "name": "permission_status_changed", "permission": "local_network", "granted": false,
         ])
         try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "permission_status_changed", payloadData: deniedData))
-        let deniedPane = try XCTUnwrap(try capture.popAll().last?["payload"] as? [String: Any])
+        let deniedPane = try XCTUnwrap(
+            try capture.popAll()
+                .filter { ($0["method"] as? String) == "set_settings_pane" }
+                .last?["payload"] as? [String: Any]
+        )
         let deniedChildren = try XCTUnwrap(deniedPane["children"] as? [[String: Any]])
         XCTAssertTrue(deniedChildren.contains(where: { ($0["id"] as? String) == "relay_permission_callout" }))
 

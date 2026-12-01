@@ -18,15 +18,24 @@ extension RelayExtensionController {
 
         switch name {
         case "value_changed":
+            if try await handleDockValueChanged(actionId: actionId, value: payload["value"]) {
+                return
+            }
             try await applyValueChanged(actionId: actionId, value: payload["value"])
         case "button_clicked":
             if try await handleLiveActivityButton(actionId: actionId) {
+                return
+            }
+            if try await handleDockButtonClicked(actionId: actionId) {
                 return
             }
             try await applyButtonClicked(actionId: actionId)
         case "form_submitted":
             let values = payload["values"] as? [String: Any] ?? [:]
             if try await handleLiveActivityForm(actionId: actionId, values: values) {
+                return
+            }
+            if try await handleDockFormSubmitted(actionId: actionId, values: values) {
                 return
             }
             try await applyFormSubmitted(actionId: actionId, values: values)
@@ -39,6 +48,7 @@ extension RelayExtensionController {
         }
 
         try await publishSettingsPane()
+        try await publishDockWidget()
     }
 
     func handleRequest(requestID: String, method: String, frame: RelayIPCFrame) async throws {
