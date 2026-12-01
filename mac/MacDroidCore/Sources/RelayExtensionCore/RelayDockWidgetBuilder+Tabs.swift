@@ -384,16 +384,38 @@ extension RelayDockWidgetBuilder {
                 "tone": "neutral",
             ])
         } else {
+            let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "webp", "gif", "tiff"]
             for rec in snapshot.recentTransfers.prefix(6) {
-                nodes.append([
+                let formattedSize = ByteCountFormatter.string(fromByteCount: rec.size, countStyle: .file)
+                let savedPath = rec.savedURL?.path(percentEncoded: false)
+                let fileExists = savedPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+                let ext = URL(fileURLWithPath: rec.name).pathExtension.lowercased()
+                let isImage = rec.mime.lowercased().hasPrefix("image/") || imageExtensions.contains(ext)
+
+                var row: [String: Any] = [
                     "type": "list_row",
                     "id": "relay_dock_xfer_\(rec.id)",
                     "title": rec.name,
-                    "subtitle": "\(rec.direction == .toPhone ? "Sent" : "Received") · \(rec.size) B",
-                    "icon": rec.direction == .toPhone ? "arrow.up.doc" : "arrow.down.doc",
-                    "leading": [[String: Any]](),
+                    "subtitle": "\(rec.direction == .toPhone ? "Sent" : "Received") · \(formattedSize)",
                     "trailing": [[String: Any]](),
-                ])
+                ]
+                if fileExists, let savedPath {
+                    row["action_id"] = "relay.dock.transfer.open.\(encodeSftpActionPath(savedPath))"
+                }
+                if fileExists, isImage, let savedPath {
+                    row["leading"] = [[
+                        "type": "image",
+                        "id": "relay_dock_xfer_thumb_\(rec.id)",
+                        "source": ["kind": "file", "name": rec.name, "url": savedPath],
+                        "width": 32.0,
+                        "height": 32.0,
+                        "corner_radius": 6.0,
+                    ]]
+                } else {
+                    row["icon"] = rec.direction == .toPhone ? "arrow.up.doc" : "arrow.down.doc"
+                    row["leading"] = [[String: Any]]()
+                }
+                nodes.append(row)
             }
         }
         return nodes

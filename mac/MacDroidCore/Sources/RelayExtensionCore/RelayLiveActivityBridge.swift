@@ -74,6 +74,15 @@ extension RelayExtensionController {
             await handleCallStateEvent(deviceId: event.deviceId, deviceName: event.deviceName, multiDevice: multiDevice, policy: policy, state: state)
 
         case .transferReceived(let record), .transferFailed(let record):
+            if case .done = record.phase,
+               record.purpose == .cameraCapture,
+               let savedURL = record.savedURL,
+               settingsStore.current.autoOpenCapturedMedia {
+                let resolvedPath = savedURL.path(percentEncoded: false)
+                if autoOpenedCapturePaths.insert(resolvedPath).inserted {
+                    openFileURL(savedURL)
+                }
+            }
             let activityId = RelayLiveActivityBuilder.transferActivityId(deviceId: event.deviceId, transferId: record.id)
             let cancelToken = registerLiveAction(.cancelTransfer(deviceId: event.deviceId, transferId: record.id, activityId: activityId), prefix: "relay.transfer.cancel")
             let openToken = record.savedURL.map { registerLiveAction(.openFile(url: $0, activityId: activityId), prefix: "relay.transfer.open") }
@@ -122,6 +131,12 @@ extension RelayExtensionController {
             try? writer.sendEvent(method: "set_live_activity", payload: payload)
 
         case .cameraCaptureUpdated(let session):
+            if session.state == .completed,
+               let savedPath = session.savedPath,
+               settingsStore.current.autoOpenCapturedMedia,
+               autoOpenedCapturePaths.insert(savedPath).inserted {
+                openFileURL(URL(fileURLWithPath: savedPath))
+            }
             let activityId = RelayLiveActivityBuilder.cameraCaptureActivityId(deviceId: event.deviceId, requestId: session.requestId)
             let cancelToken = registerLiveAction(
                 .cancelCameraCapture(deviceId: event.deviceId, requestId: session.requestId, activityId: activityId),

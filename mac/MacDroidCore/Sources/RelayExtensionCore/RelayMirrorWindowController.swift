@@ -73,7 +73,10 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         var isMuted: Bool
         var aspect = CGSize(width: 9, height: 20)
         var stateTask: Task<Void, Never>?
-        var onClose: (() -> Void)?
+        var onUserClose: (() -> Void)?
+        var onRemoteStopped: (() -> Void)?
+        private var sawActivePhase = false
+        private var isCleaningUp = false
 
         init(
             deviceId: String,
@@ -84,14 +87,16 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             renderer: RelayMirrorRenderer,
             onCommand: @escaping (MirrorInputCommand) -> Void,
             onToggleMute: @escaping (Bool) -> Void,
-            onClose: @escaping () -> Void
+            onUserClose: @escaping () -> Void,
+            onRemoteStopped: @escaping () -> Void
         ) {
             self.deviceId = deviceId
             self.modelName = modelName
             self.platform = platform
             self.renderer = renderer
             self.isMuted = !policy.mirrorAudio
-            self.onClose = onClose
+            self.onUserClose = onUserClose
+            self.onRemoteStopped = onRemoteStopped
             self.canvas = RelayMirrorCanvasView(displayLayer: renderer.layer)
             self.statusOverlay = NSTextField(labelWithString: "Tap Start on \(displayName)…")
             self.muteButton = NSButton()
@@ -222,9 +227,11 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                 statusOverlay.stringValue = "Mirror Idle"
                 statusOverlay.isHidden = false
             case .starting:
+                sawActivePhase = true
                 statusOverlay.stringValue = "Tap \"Start now\" on your phone to stream…"
                 statusOverlay.isHidden = false
             case .streaming(let width, let height, _):
+                sawActivePhase = true
                 statusOverlay.isHidden = true
                 if width > 0 && height > 0 {
                     let nextAspect = CGSize(width: width, height: height)
@@ -242,10 +249,21 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
             case .stopped(let reason):
+                // `MirrorSession.states` replays its latest state on subscription; ignore a prior
+                // session's `.stopped` phase so opening the window before `.startMirror` never
+                // tears down the newly started mirror session.
+                guard sawActivePhase, !isCleaningUp else { return }
+                isCleaningUp = true
                 statusOverlay.stringValue = "Mirror stopped (\(reason))"
                 statusOverlay.isHidden = false
+                stateTask?.cancel()
+                stateTask = nil
+                renderer.stop()
+                onUserClose = nil
+                let remoteStop = onRemoteStopped
+                onRemoteStopped = nil
                 window.orderOut(nil)
-                onClose?()
+                remoteStop?()
             }
         }
 
@@ -266,9 +284,15 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         }
 
         func windowWillClose(_ notification: Notification) {
+            guard !isCleaningUp else { return }
+            isCleaningUp = true
             stateTask?.cancel()
+            stateTask = nil
             renderer.stop()
-            onClose?()
+            onRemoteStopped = nil
+            let closeHandler = onUserClose
+            onUserClose = nil
+            closeHandler?()
         }
     }
 
@@ -307,11 +331,17 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             onToggleMute: { muted in
                 renderer.setMuted(muted)
             },
-            onClose: { [weak self] in
+            onUserClose: { [weak self] in
                 self?.windowsByDevice.removeValue(forKey: deviceId)
                 Task {
                     await entity.mirror.setSink(nil)
                     _ = try? await engine.execute(.stopMirror(deviceId: deviceId))
+                }
+            },
+            onRemoteStopped: { [weak self] in
+                self?.windowsByDevice.removeValue(forKey: deviceId)
+                Task {
+                    await entity.mirror.setSink(nil)
                 }
             }
         )
@@ -329,7 +359,10 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
 
     func closeMirror(deviceId: String) {
         guard let existing = windowsByDevice.removeValue(forKey: deviceId) else { return }
+        existing.onUserClose = nil
+        existing.onRemoteStopped = nil
         existing.stateTask?.cancel()
+        existing.stateTask = nil
         existing.renderer.stop()
         existing.window.close()
     }

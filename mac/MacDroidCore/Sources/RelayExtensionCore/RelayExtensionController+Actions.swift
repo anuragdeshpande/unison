@@ -192,6 +192,15 @@ extension RelayExtensionController {
             return
         }
 
+        if actionId == "relay.files.auto_open_captures" {
+            let enable = boolValue(value) ?? true
+            settingsStore.update { $0.autoOpenCapturedMedia = enable }
+            settingsStatusNotice = enable
+                ? "Phone captures and screenshots will open automatically after saving."
+                : "Phone captures and screenshots will save silently to your receive folder."
+            return
+        }
+
         if actionId == "relay.mac_shares.add_read" {
             if let path = stringValue(value) {
                 await addMacSharedFolder(path: path, mode: .readOnly)

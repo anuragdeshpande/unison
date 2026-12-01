@@ -52,6 +52,8 @@ public actor RelayExtensionController {
     var macError: String?
     var lastPublishedDockSpecHash: String?
     var didPublishDockFrameInCurrentEvent = false
+    var autoOpenedCapturePaths: Set<String> = []
+    var recentScreenshotTransfers: [TransferRecord] = []
 
     public init(
         engine: RelayEngine,
@@ -160,6 +162,7 @@ public actor RelayExtensionController {
             finderQuickActionInstalled: RelayFinderQuickActionInstaller.isInstalled(in: finderServicesDirectory),
             finderCaptureQuickActionInstalled: RelayFinderCaptureQuickActionInstaller.isInstalled(in: finderServicesDirectory),
             photoCacheTTLMinutes: persistent.photoCacheTTLMinutes,
+            autoOpenCapturedMedia: persistent.autoOpenCapturedMedia,
             macSharedFolders: persistent.macSharedFolders,
             permissionWarning: permissionWarning,
             statusNotice: settingsStatusNotice

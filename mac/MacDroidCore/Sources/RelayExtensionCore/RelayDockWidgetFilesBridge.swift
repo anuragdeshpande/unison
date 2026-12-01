@@ -150,8 +150,45 @@ extension RelayExtensionController {
                 pb.setData(pngData, forType: .png)
             }
         }
+        if let savedPath = result.savedPath {
+            let savedURL = URL(fileURLWithPath: savedPath)
+            let attrsSize = (try? FileManager.default.attributesOfItem(atPath: savedPath)[.size] as? NSNumber)?.int64Value
+            let byteCount = attrsSize ?? Int64(result.pngData?.count ?? 0)
+            let now = Date()
+            let screenshotRecord = TransferRecord(
+                id: "scr-\(UUID().uuidString.lowercased())",
+                direction: .fromPhone,
+                name: savedURL.lastPathComponent,
+                size: byteCount,
+                mime: "image/png",
+                phase: .done,
+                bytesDone: byteCount,
+                folder: destRoot,
+                savedURL: savedURL,
+                createdAt: now,
+                updatedAt: now,
+                purpose: .cameraCapture
+            )
+            recentScreenshotTransfers.insert(screenshotRecord, at: 0)
+            if recentScreenshotTransfers.count > 10 {
+                recentScreenshotTransfers = Array(recentScreenshotTransfers.prefix(10))
+            }
+            if settingsStore.current.autoOpenCapturedMedia,
+               autoOpenedCapturePaths.insert(savedPath).inserted {
+                openFileURL(savedURL)
+            }
+        }
         dockStatusNotice = result.message
         await loadMacDirectory(path: macCurrentPath)
         try? await publishDockWidget(force: true)
+    }
+
+    func openDockTransferFile(encodedPath: String) async {
+        guard let path = RelayDockWidgetBuilder.decodeSftpActionPath(encodedPath) else { return }
+        guard FileManager.default.fileExists(atPath: path) else {
+            dockStatusNotice = "Saved file is no longer available on disk."
+            return
+        }
+        openFileURL(URL(fileURLWithPath: path))
     }
 }

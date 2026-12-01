@@ -621,4 +621,215 @@ final class RelayDockWidgetTests: XCTestCase {
         XCTAssertNil(RelayMirrorWindowManager.shared.activeMirrorWindow(for: device.id))
         await engine.stop()
     }
+
+    @MainActor
+    func testMirrorStaleStoppedStateDoesNotKillRestartedMirrorSessionAndClearsBanner() async throws {
+        _ = NSApplication.shared
+        let stateDir = try makeTempDir()
+        let device = DeviceRecord(id: "dev-restart-1", fingerprint: "fp-restart", name: "Pixel 11 Pro XL", model: "Pixel 11 Pro XL")
+        let identity = try Identity.generate(commonName: "Restart Test Mac")
+        let engine = RelayEngine(
+            store: InMemoryDeviceStore(devices: [device], defaultDeviceId: device.id),
+            macName: "Restart Test Mac",
+            appVersion: "0.1.0",
+            stateRoot: stateDir,
+            hostFingerprint: identity.fingerprint
+        )
+        let sim = SimulatedTransportAdapter(registry: engine.registry)
+        await engine.addAdapter(sim)
+
+        let capture = makeFrameCapture()
+        let controller = RelayExtensionController(
+            engine: engine,
+            stateRoot: stateDir,
+            writer: capture.writer,
+            networkEnabled: true,
+            startControlServer: false,
+            copyToPasteboard: { _ in },
+            auxiliaryLauncher: LiveRelayAuxiliarySurfaceLauncher(engine: engine)
+        )
+        try await controller.start()
+        let peer = try await sim.connect(fingerprint: "fp-restart", deviceName: "Pixel 11 Pro XL")
+        try peer.sendToMac(.hello(Hello(
+            app: "Relay",
+            device: "Pixel 11 Pro XL",
+            features: [Feature.mirror, Feature.control]
+        )))
+        try await Task.sleep(for: .milliseconds(60))
+
+        // Session 1: start -> declined -> stopped(.declined) left in MirrorSession
+        try await controller.handleFrame(RelayIPCFrame(
+            kind: "event",
+            method: "button_clicked",
+            payloadData: try JSONSerialization.data(withJSONObject: ["name": "button_clicked", "action_id": "relay.dock.mirror.\(device.id)"])
+        ))
+        let entityOrNil = await engine.registry.entity(id: device.id)
+        let entity = try XCTUnwrap(entityOrNil)
+        let mirrorState1 = await entity.mirror.state
+        let sessionId1 = try XCTUnwrap(mirrorState1.sessionId)
+        try peer.sendToMac(.mirrorState(MirrorStateUpdate(sessionId: sessionId1, state: .stopped, reason: .denied)))
+        try await Task.sleep(for: .milliseconds(80))
+        _ = try capture.popAll()
+
+        // Session 2: opening mirror while previous `.stopped` is replayed must NOT send `.mirrorStop`!
+        let beforeCount = peer.sentFromMac().count
+        try await controller.handleFrame(RelayIPCFrame(
+            kind: "event",
+            method: "button_clicked",
+            payloadData: try JSONSerialization.data(withJSONObject: ["name": "button_clicked", "action_id": "relay.dock.mirror.\(device.id)"])
+        ))
+        try await Task.sleep(for: .milliseconds(120))
+        let phaseAfterRestart = await entity.mirror.state.phase
+        XCTAssertEqual(phaseAfterRestart, .starting(waitingForTap: true), "Restarted mirror must stay in .starting rather than immediately reverting")
+        let newlySent = Array(peer.sentFromMac().dropFirst(beforeCount))
+        XCTAssertTrue(newlySent.contains(where: { if case .mirrorStart = $0 { return true } else { return false } }))
+        XCTAssertFalse(newlySent.contains(where: { if case .mirrorStop = $0 { return true } else { return false } }))
+
+        let frames = try capture.popAll().filter { ($0["method"] as? String) == "set_dock_widget" }
+        let json = String(data: try JSONSerialization.data(withJSONObject: frames.last ?? [:]), encoding: .utf8) ?? ""
+        XCTAssertTrue(json.contains("\"mirror_phase\":\"starting\""))
+        XCTAssertFalse(json.contains("Waiting for screen share permission"))
+
+        RelayMirrorWindowManager.shared.closeMirror(deviceId: device.id)
+        await controller.stop()
+    }
+
+    func testAutoOpenCapturesSettingAndTransferRowFormattingWithThumbnail() async throws {
+        let stateDir = try makeTempDir()
+        let downloadsDir = try makeTempDir()
+        let imgFile = downloadsDir.appending(path: "Relay_Photo_20261201_120626.jpg")
+        try Data(repeating: 0xFF, count: 1_297_350).write(to: imgFile)
+
+        let device = DeviceRecord(id: "dev-cap-1", fingerprint: "fp-cap", name: "Pixel 11 Pro XL", model: "Pixel 11 Pro XL")
+        let identity = try Identity.generate(commonName: "Capture Test Mac")
+        let engine = RelayEngine(
+            store: InMemoryDeviceStore(devices: [device], defaultDeviceId: device.id),
+            macName: "Capture Test Mac",
+            appVersion: "0.1.0",
+            stateRoot: stateDir,
+            hostFingerprint: identity.fingerprint
+        )
+        let capture = makeFrameCapture()
+        let openedBox = NIOLockedValueBox<[URL]>([])
+        let controller = RelayExtensionController(
+            engine: engine,
+            stateRoot: stateDir,
+            writer: capture.writer,
+            networkEnabled: false,
+            startControlServer: false,
+            copyToPasteboard: { _ in },
+            openFileURL: { url in openedBox.withLockedValue { $0.append(url) } }
+        )
+        try await controller.start()
+
+        // Default autoOpenCapturedMedia == true
+        let initialSnap = await controller.currentSnapshot()
+        XCTAssertTrue(initialSnap.autoOpenCapturedMedia)
+
+        await controller.handleRelayEvent(RelayEvent(
+            deviceId: device.id,
+            deviceName: device.displayName,
+            platform: .android,
+            kind: .cameraCaptureUpdated(RelayCaptureSession(
+                requestId: "req-1",
+                deviceId: device.id,
+                destinationFolder: downloadsDir.path,
+                state: .completed,
+                savedPath: imgFile.path
+            ))
+        ))
+        let openedAfterAuto = openedBox.withLockedValue { $0 }
+        XCTAssertEqual(openedAfterAuto.map(\.path), [imgFile.path])
+
+        // Turn off auto-open setting -> future capture must NOT auto-open
+        try await controller.handleFrame(RelayIPCFrame(
+            kind: "event",
+            method: "value_changed",
+            payloadData: try JSONSerialization.data(withJSONObject: [
+                "name": "value_changed",
+                "action_id": "relay.files.auto_open_captures",
+                "value": false,
+            ])
+        ))
+        let updatedSnap = await controller.currentSnapshot()
+        XCTAssertFalse(updatedSnap.autoOpenCapturedMedia)
+
+        let imgFile2 = downloadsDir.appending(path: "Relay_Photo_20261201_120700.jpg")
+        try Data(repeating: 0xAA, count: 1024).write(to: imgFile2)
+        await controller.handleRelayEvent(RelayEvent(
+            deviceId: device.id,
+            deviceName: device.displayName,
+            platform: .android,
+            kind: .cameraCaptureUpdated(RelayCaptureSession(
+                requestId: "req-2",
+                deviceId: device.id,
+                destinationFolder: downloadsDir.path,
+                state: .completed,
+                savedPath: imgFile2.path
+            ))
+        ))
+        XCTAssertEqual(openedBox.withLockedValue { $0 }.count, 1, "Auto-open off must not open new captures")
+
+        // Verify Files -> Transfers row uses human-readable size, thumbnail preview, & opens on click
+        let rec = TransferRecord(
+            id: "xfer-thumb-1",
+            direction: .fromPhone,
+            name: imgFile.lastPathComponent,
+            size: 1_297_350,
+            mime: "image/jpeg",
+            phase: .done,
+            bytesDone: 1_297_350,
+            folder: downloadsDir,
+            savedURL: imgFile,
+            createdAt: Date(),
+            updatedAt: Date(),
+            purpose: .cameraCapture
+        )
+        let devSnap = DeviceSnapshot(
+            id: device.id,
+            fingerprint: device.fingerprint,
+            name: device.name,
+            alias: nil,
+            displayName: device.displayName,
+            model: device.model,
+            platform: device.platform,
+            isDefault: true,
+            connected: true,
+            battery: 90,
+            charging: false,
+            capabilities: [.files],
+            activeTransferCount: 0,
+            unreadNotificationCount: 0,
+            hasActiveCall: false,
+            isMirroring: false,
+            isRinging: false,
+            lastSeenAt: nil
+        )
+        let dockSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [devSnap],
+            selectedDeviceId: device.id,
+            activeTab: .files,
+            recentTransfers: [rec],
+            activeFilesSubTab: .transfers
+        ))
+        let dockJSON = String(data: try JSONSerialization.data(withJSONObject: dockSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
+        XCTAssertFalse(dockJSON.contains("1297350 B"), "Must format bytes into human-readable size")
+        XCTAssertTrue(dockJSON.contains("MB") || dockJSON.contains("KB"))
+        XCTAssertTrue(dockJSON.contains("relay_dock_xfer_thumb_xfer-thumb-1"))
+        XCTAssertTrue(dockJSON.contains(imgFile.path))
+
+        let encodedToken = RelayDockWidgetBuilder.encodeSftpActionPath(imgFile.path)
+        try await controller.handleFrame(RelayIPCFrame(
+            kind: "event",
+            method: "button_clicked",
+            payloadData: try JSONSerialization.data(withJSONObject: [
+                "name": "button_clicked",
+                "action_id": "relay.dock.transfer.open.\(encodedToken)",
+            ])
+        ))
+        XCTAssertEqual(openedBox.withLockedValue { $0 }.last?.path, imgFile.path)
+
+        await controller.stop()
+    }
 }

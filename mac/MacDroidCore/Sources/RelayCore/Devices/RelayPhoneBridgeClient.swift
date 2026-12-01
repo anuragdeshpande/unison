@@ -291,18 +291,36 @@ public actor RelayPhoneBridgeClient {
         }
 
         let pngData = await Self.runAdbData(binary: adbBin, arguments: ["-s", connectedSerial, "exec-out", "screencap", "-p"])
-        guard pngData.count > 64 else {
-            return (nil, nil, "Screenshot returned empty image from device.")
+        let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        guard pngData.count > 64, pngData.starts(with: pngSignature) else {
+            return (nil, nil, "Screenshot did not return a valid PNG image from device.")
         }
-        try? FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let fileName = "Phone-Screenshot-\(formatter.string(from: Date())).png"
+        let baseName = "Phone-Screenshot-\(formatter.string(from: Date())).png"
+        let fileName = FileNaming.unique(baseName) { candidate in
+            fm.fileExists(atPath: destinationFolder.appending(path: candidate).path(percentEncoded: false))
+        }
         let destURL = destinationFolder.appending(path: fileName)
+        let stagingURL = fm.temporaryDirectory.appending(path: "relay-screencap-\(UUID().uuidString.lowercased()).png")
         do {
-            try pngData.write(to: destURL, options: .atomic)
+            // Write to system temp first, then move into destinationFolder so Foundation's `.atomic`
+            // never drops `.sb-*` / `.dat.nosync*` staging files inside `~/Downloads`.
+            try pngData.write(to: stagingURL)
+            if fm.fileExists(atPath: destURL.path(percentEncoded: false)) {
+                try? fm.removeItem(at: destURL)
+            }
+            do {
+                try fm.moveItem(at: stagingURL, to: destURL)
+            } catch {
+                try fm.copyItem(at: stagingURL, to: destURL)
+                try? fm.removeItem(at: stagingURL)
+            }
             return (destURL.path(percentEncoded: false), pngData, "Saved \(fileName) to \(destinationFolder.lastPathComponent).")
         } catch {
+            try? fm.removeItem(at: stagingURL)
             return (nil, nil, "Failed saving screenshot: \(error.localizedDescription)")
         }
     }

@@ -50,7 +50,11 @@ extension RelayExtensionController {
             notifications = await entity.notifications.state.groups.flatMap(\.entries).map(\.posted)
             clipboardItems = await entity.clipboard.state.items
             let transferSnap = await entity.transfers.snapshot
-            recentTransfers = transferSnap.active + transferSnap.history
+            var mergedById: [String: TransferRecord] = [:]
+            for rec in recentScreenshotTransfers + transferSnap.active + transferSnap.history {
+                mergedById[rec.id] = rec
+            }
+            recentTransfers = mergedById.values.sorted { $0.updatedAt > $1.updatedAt }
             callsState = await entity.calls.state
             extState = await entity.extensions.currentState
 
@@ -133,7 +137,30 @@ extension RelayExtensionController {
                 await self.refreshSftpDirectoryIfActive()
                 try? await self.publishDockWidget()
             }
-        case .ringStateChanged, .mediaStateChanged, .mirrorStateChanged,
+        case .mirrorStateChanged(let state):
+            switch state.phase {
+            case .idle, .starting, .streaming:
+                dockStatusNotice = nil
+            case .stopped(let reason):
+                switch reason {
+                case .user, .mac, .ended:
+                    dockStatusNotice = nil
+                case .declined:
+                    dockStatusNotice = "Screen share declined on phone."
+                case .consentTimeout:
+                    dockStatusNotice = "Screen share permission timed out."
+                case .noPermission:
+                    dockStatusNotice = "Screen capture permission denied on phone."
+                case .error:
+                    dockStatusNotice = "Screen mirroring error occurred."
+                case .disconnected:
+                    dockStatusNotice = "Phone disconnected during mirroring."
+                }
+            }
+            Task { try? await self.publishDockWidget(force: true) }
+        case .transferReceived, .transferFailed, .cameraCaptureUpdated:
+            Task { try? await self.publishDockWidget() }
+        case .ringStateChanged, .mediaStateChanged,
              .wallpaperUpdated, .webcamStateUpdated,
              .adbStatusUpdated, .notificationShow, .notificationRemoved,
              .clipboardReceived, .callStateChanged:
@@ -231,7 +258,7 @@ extension RelayExtensionController {
             if mirrorState.isActive {
                 _ = try? await engine.execute(.stopMirror(deviceId: deviceId))
                 await auxiliaryLauncher.closeMirror(deviceId: deviceId)
-                dockStatusNotice = "Screen mirroring stopped."
+                dockStatusNotice = nil
             } else {
                 // Attach the video/audio sink and state observer before starting so SPS/PPS frames never race;
                 // the floating window remains hidden until MirrorPhase transitions to .streaming.
@@ -242,9 +269,9 @@ extension RelayExtensionController {
                     fps: record.policy.mirrorFPS,
                     audio: record.policy.mirrorAudio
                 ))
-                dockStatusNotice = "Waiting for screen share permission on \(record.displayName)…"
+                dockStatusNotice = nil
             }
-            try await publishDockWidget()
+            try await publishDockWidget(force: true)
             return true
         }
 
@@ -374,6 +401,13 @@ extension RelayExtensionController {
                 _ = try? await engine.execute(.openAdbSetup(target: .device(deviceId)))
                 dockStatusNotice = "Opened Wireless Debugging setup on phone."
             }
+            try await publishDockWidget()
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.transfer.open.") {
+            let token = String(actionId.dropFirst("relay.dock.transfer.open.".count))
+            await openDockTransferFile(encodedPath: token)
             try await publishDockWidget()
             return true
         }

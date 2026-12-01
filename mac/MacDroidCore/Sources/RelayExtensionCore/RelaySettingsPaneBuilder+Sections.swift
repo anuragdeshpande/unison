@@ -59,6 +59,14 @@ extension RelaySettingsPaneBuilder {
             ],
             [
                 "type": "toggle",
+                "id": "relay_files_auto_open_captures",
+                "label": "Auto-Open Captures & Screenshots",
+                "subtitle": "Automatically open phone camera captures and screenshots after saving (turn off to save silently)",
+                "is_on": snapshot.autoOpenCapturedMedia,
+                "action_id": "relay.files.auto_open_captures",
+            ],
+            [
+                "type": "toggle",
                 "id": "relay_files_finder_action",
                 "label": "Finder Quick Action (Send to Phone)",
                 "subtitle": "Install 'Send to Phone with Relay' into Finder's Quick Actions menu",
