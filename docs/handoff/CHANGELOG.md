@@ -4,6 +4,13 @@ Newest first. Every change to the repo adds an entry here (see "Keep the handoff
 
 Format: `## YYYY-MM-DD — title`, then what changed, why, the branch or commits, and how it was verified.
 
+## 2026-11-30 — Relay: File-Backed Extension Identity & Live Pairing Refresh (main)
+- **What:**
+  - Added `FileIdentityStore` in `RelayCore/Devices/FileIdentityStore.swift` persisting Relay's P-256 identity in `<stateRoot>/identity.json` (`0600`) cleanly isolated from Unison's Keychain (`dev.macdroid.identity`).
+  - Updated `RelayExtension` to use `FileIdentityStore`, auto-discover the sibling `relay` CLI binary for Finder workflows, and immediately republish SDUI Settings alongside Dock Widgets when phones pair, disconnect, or update battery/pairing windows.
+- **Why:** Ensure zero-prompt, Keychain-isolated deployment when running Relay inside Archipelago's Store runtime alongside an existing Unison installation.
+- **Verified:** `swift test --package-path mac/MacDroidCore` and release builds of `RelayExtension` and `relay`.
+
 ## 2026-11-30 — Relay: Finder Quick Action Integration & Multi-Phone Send (#211) (main)
 - **What:**
   - Added `RelayFinderService` (`RelayFinderSelection`, `RelayFinderSendResult`, `RelayFinderQuickActionInstaller`) in `RelayCore/Finder/` expanding single/multi-file and folder Finder selections recursively, skipping `.DS_Store` and `._*` sidecars, deduplicating canonical paths, disambiguating filename collisions, computing SHA-256 digests, and generating macOS Automator Quick Action bundles (`Send to Phone with Relay.workflow`).

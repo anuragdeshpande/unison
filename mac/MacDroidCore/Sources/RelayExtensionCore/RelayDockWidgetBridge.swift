@@ -34,7 +34,12 @@ extension RelayExtensionController {
     func refreshDockWidgetIfNeeded(for eventKind: RelayEventKind) {
         switch eventKind {
         case .devicePaired, .deviceForgotten, .connectionChanged,
-             .batteryUpdated, .ringStateChanged, .mediaStateChanged, .mirrorStateChanged:
+             .batteryUpdated, .pairingWindowOpened, .pairingWindowClosed:
+            Task {
+                try? await self.publishSettingsPane()
+                try? await self.publishDockWidget()
+            }
+        case .ringStateChanged, .mediaStateChanged, .mirrorStateChanged:
             Task { try? await self.publishDockWidget() }
         default:
             break

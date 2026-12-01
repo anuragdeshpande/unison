@@ -252,4 +252,13 @@ final class RelayExtensionTests: XCTestCase {
 
         await controller.stop()
     }
+
+    func testFileIdentityStorePersistsStableIdentity() throws {
+        let dir = try makeTempDir()
+        let store = FileIdentityStore(directory: dir)
+        let first = try store.loadOrCreate(commonName: "Relay File Identity")
+        let second = try store.loadOrCreate(commonName: "Relay File Identity")
+        XCTAssertEqual(first.fingerprint, second.fingerprint)
+        XCTAssertEqual(first.certificateDER, second.certificateDER)
+    }
 }

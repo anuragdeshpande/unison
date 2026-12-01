@@ -29,7 +29,17 @@ enum RelayExtensionMain {
                 if useEphemeralIdentity {
                     return try Identity.generate(commonName: macName)
                 }
-                return try KeychainIdentityStore(service: "dev.macdroid.identity").loadOrCreate(commonName: macName)
+                return try FileIdentityStore(directory: stateRoot).loadOrCreate(commonName: macName)
+            }()
+
+            let siblingRelay = Bundle.main.executableURL?
+                .deletingLastPathComponent()
+                .appending(path: "relay")
+            let relayBinaryPath: String = {
+                if let siblingRelay, FileManager.default.isExecutableFile(atPath: siblingRelay.path) {
+                    return siblingRelay.path
+                }
+                return "/usr/local/bin/relay"
             }()
 
             let store = JSONDeviceStore(directory: stateRoot)
@@ -54,7 +64,8 @@ enum RelayExtensionMain {
                 engine: engine,
                 stateRoot: stateRoot,
                 networkEnabled: !disableNetwork,
-                startControlServer: !disableNetwork
+                startControlServer: !disableNetwork,
+                relayBinaryPath: relayBinaryPath
             )
 
             try await controller.start()
