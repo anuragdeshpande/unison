@@ -305,14 +305,21 @@ extension RelayDockWidgetBuilder {
             "buttons": [
                 [
                     "id": "relay_dock_photos_open",
-                    "title": "Browse Photos",
+                    "title": "Gallery",
                     "icon": "photo.on.rectangle.angled",
                     "action_id": "relay.dock.photos.\(device.id)",
-                    "style": "prominent",
+                    "style": "secondary",
+                ],
+                [
+                    "id": "relay_dock_photos_refresh",
+                    "title": "Refresh",
+                    "icon": "arrow.clockwise",
+                    "action_id": "relay.dock.photos.refresh.\(device.id)",
+                    "style": "secondary",
                 ],
                 [
                     "id": "relay_dock_photos_capture",
-                    "title": "Snap to Downloads",
+                    "title": "Snap",
                     "icon": "camera",
                     "action_id": "relay.dock.capture.\(device.id)",
                     "style": "secondary",
@@ -322,16 +329,54 @@ extension RelayDockWidgetBuilder {
             "alignment": "leading",
         ]]
 
-        let subtitle = snapshot.photosCount > 0
-            ? "\(snapshot.photosCount) synced photo(s) indexed"
-            : "Browse albums or snap a live photo straight to Mac."
-        nodes.append([
-            "type": "callout",
-            "id": "relay_dock_photos_info",
-            "message": subtitle,
-            "icon": "photo.stack",
-            "tone": "neutral",
-        ])
+        if !snapshot.photoTiles.isEmpty {
+            nodes.append([
+                "type": "photo_grid",
+                "id": "relay_dock_photos_grid_\(device.id)",
+                "columns": 3,
+                "spacing": 6.0,
+                "tile_height": 74.0,
+                "items": snapshot.photoTiles.map { tile in
+                    var dict: [String: Any] = [
+                        "id": tile.id,
+                        "thumbnail_path": tile.thumbnailPath,
+                        "title": tile.name,
+                        "action_id": "relay.dock.photo.open.\(device.id).\(tile.id)",
+                    ]
+                    if let dragPath = tile.dragFilePath {
+                        dict["drag_file_path"] = dragPath
+                    }
+                    return dict
+                },
+            ])
+            nodes.append([
+                "type": "text",
+                "id": "relay_dock_photos_hint",
+                "content": "Click to preview · Drag to copy to Mac",
+                "style": "caption",
+                "bold": false,
+            ])
+        } else if snapshot.photosLoading {
+            nodes.append([
+                "type": "progress",
+                "id": "relay_dock_photos_loading",
+                "label": "Loading photos from \(device.displayName)…",
+                "tone": "accent",
+            ])
+        } else {
+            let subtitle = snapshot.photosCount > 0
+                ? "\(snapshot.photosCount) photos indexed — loading previews…"
+                : (device.connected
+                    ? "No photos loaded yet. Tap Refresh or grant Photos access on \(device.displayName)."
+                    : "Connect \(device.displayName) to browse and drag photos.")
+            nodes.append([
+                "type": "callout",
+                "id": "relay_dock_photos_info",
+                "message": subtitle,
+                "icon": "photo.stack",
+                "tone": "neutral",
+            ])
+        }
         return nodes
     }
 }

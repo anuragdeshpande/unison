@@ -36,7 +36,7 @@ public struct DeviceMockupSpec: Codable, Equatable, Sendable {
 /// Maps phone hardware model names to the open-source `pixelsign/html5-device-mockups` repository
 /// (or a user-configured external mockup repository) and caches fetched frames outside the app bundle.
 public enum DeviceMockupCatalog {
-    public static let defaultRepoBaseURL = "https://raw.githubusercontent.com/pixelsign/html5-device-mockups/master/dist/mockups"
+    public static let defaultRepoBaseURL = "https://raw.githubusercontent.com/pixelsign/html5-device-mockups/master/device-mockups"
 
     public static func defaultCacheDirectory() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -75,7 +75,8 @@ public enum DeviceMockupCatalog {
         model: String,
         platform: DevicePlatform,
         repoBaseURL: String? = nil,
-        cacheDirectory: URL = defaultCacheDirectory()
+        cacheDirectory: URL = defaultCacheDirectory(),
+        onDownloaded: (@Sendable () -> Void)? = nil
     ) {
         let spec = resolve(model: model, platform: platform, repoBaseURL: repoBaseURL, cacheDirectory: cacheDirectory)
         guard spec.localCachedPath == nil, let url = URL(string: spec.remoteURL) else { return }
@@ -93,6 +94,7 @@ public enum DeviceMockupCatalog {
             }
             try? fm.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
             try? data.write(to: targetURL, options: .atomic)
+            onDownloaded?()
         }
     }
 
@@ -105,14 +107,14 @@ public enum DeviceMockupCatalog {
     private static func matchSlug(model: String, platform: DevicePlatform) -> Mapping {
         let lower = model.lowercased()
         if platform == .ios || lower.contains("iphone") {
-            if lower.contains("16") || lower.contains("15") || lower.contains("14") || lower.contains("pro") {
-                return Mapping(slug: "iphone-14-pro", relativePath: "iPhone14/iPhone14-portrait.png", fallbackTitle: "iPhone")
+            if lower.contains("16") || lower.contains("15") || lower.contains("14") || lower.contains("pro") || lower.contains("xs") {
+                return Mapping(slug: "iphone-xs", relativePath: "iPhoneXS/portrait_spacegrey.png", fallbackTitle: "iPhone")
             }
-            return Mapping(slug: "iphone-x", relativePath: "iPhoneX/iPhoneX-portrait.png", fallbackTitle: "iPhone")
+            return Mapping(slug: "iphone-x", relativePath: "iPhoneX/portrait_black.png", fallbackTitle: "iPhone")
         }
         if lower.contains("galaxy") || lower.contains("sm-") || lower.contains("samsung") || lower.contains("s24") || lower.contains("s23") || lower.contains("s25") {
-            return Mapping(slug: "galaxy-s9", relativePath: "GalaxyS9/GalaxyS9-portrait.png", fallbackTitle: "Samsung Galaxy")
+            return Mapping(slug: "galaxy-s5", relativePath: "galaxyS5/portrait_black.png", fallbackTitle: "Samsung Galaxy")
         }
-        return Mapping(slug: "pixel-android", relativePath: "Pixel/Pixel-portrait.png", fallbackTitle: "Android Phone")
+        return Mapping(slug: "pixel-black", relativePath: "Pixel/portrait_black.png", fallbackTitle: "Pixel")
     }
 }

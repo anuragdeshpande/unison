@@ -133,8 +133,8 @@ final class RelayDockWidgetTests: XCTestCase {
         XCTAssertNotNil(spec["hover_expanded"])
         XCTAssertNotNil(spec["vertical_expanded"])
 
-        let specJSON = String(data: try JSONSerialization.data(withJSONObject: spec), encoding: .utf8) ?? ""
-        XCTAssertTrue(specJSON.contains("2 live"))
+        let specJSON = String(data: try JSONSerialization.data(withJSONObject: spec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
+        XCTAssertTrue(specJSON.contains("relay_dock_square_mockup_phone-b"))
         XCTAssertTrue(specJSON.contains("Nightcall"))
         XCTAssertTrue(specJSON.contains("centered_partial"))
 
@@ -205,5 +205,93 @@ final class RelayDockWidgetTests: XCTestCase {
         for symbol in requiredSymbols {
             XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), "Missing SF Symbol: \(symbol)")
         }
+    }
+
+    func testAtRestPhoneMockupWallpaperCompositePhotosGridAndPixelsignCredit() throws {
+        // 1. DeviceMockupCatalog points to real pixelsign device-mockups paths
+        let cacheDir = try makeTempDir()
+        let pixelSpec = DeviceMockupCatalog.resolve(model: "Pixel 11 Pro XL", platform: .android, cacheDirectory: cacheDir)
+        XCTAssertTrue(pixelSpec.remoteURL.hasSuffix("/device-mockups/Pixel/portrait_black.png"), pixelSpec.remoteURL)
+        let iphoneSpec = DeviceMockupCatalog.resolve(model: "iPhone 16 Pro", platform: .ios, cacheDirectory: cacheDir)
+        XCTAssertTrue(iphoneSpec.remoteURL.hasSuffix("/device-mockups/iPhoneXS/portrait_spacegrey.png"), iphoneSpec.remoteURL)
+        let galaxySpec = DeviceMockupCatalog.resolve(model: "Samsung Galaxy S25", platform: .android, cacheDirectory: cacheDir)
+        XCTAssertTrue(galaxySpec.remoteURL.hasSuffix("/device-mockups/galaxyS5/portrait_black.png"), galaxySpec.remoteURL)
+
+        // 2. PhoneMockupCompositor renders a valid PNG with live wallpaper/gradient inside the mockup frame
+        let wpURL = cacheDir.appending(path: "wallpaper.png")
+        let img = NSImage(size: NSSize(width: 40, height: 80), flipped: false) { rect in
+            NSColor.systemTeal.setFill()
+            rect.fill()
+            return true
+        }
+        let wpData = try XCTUnwrap(img.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) })
+        try wpData.write(to: wpURL)
+
+        let compositedPath = try XCTUnwrap(PhoneMockupCompositor.composite(
+            deviceId: "pixel-11",
+            slug: "pixel-black",
+            mockupLocalPath: nil,
+            wallpaperImagePath: wpURL.path(percentEncoded: false),
+            primaryHex: "#38BDF8",
+            secondaryHex: "#0F172A",
+            cacheDirectory: cacheDir
+        ))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: compositedPath))
+        XCTAssertNotNil(NSImage(contentsOfFile: compositedPath))
+
+        // 3. Builder uses composited mockup at rest & photo_grid with drag paths on Photos tab
+        let thumbURL = cacheDir.appending(path: "thumb1.jpg")
+        try wpData.write(to: thumbURL)
+        let dragURL = cacheDir.appending(path: "IMG_001.jpg")
+        try wpData.write(to: dragURL)
+
+        let device = DeviceSnapshot(
+            id: "pixel-11",
+            fingerprint: "fp-pixel",
+            name: "Pixel 11 Pro XL",
+            alias: nil,
+            displayName: "Pixel 11 Pro XL",
+            model: "Pixel 11 Pro XL",
+            platform: .android,
+            isDefault: true,
+            connected: true,
+            battery: 91,
+            charging: false,
+            capabilities: [.photos, .clipboard, .notifications],
+            activeTransferCount: 0,
+            unreadNotificationCount: 0,
+            hasActiveCall: false,
+            isMirroring: false,
+            isRinging: false,
+            lastSeenAt: nil
+        )
+        let snapshot = RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [device],
+            selectedDeviceId: "pixel-11",
+            activeTab: .photos,
+            compositedMockupPath: compositedPath,
+            photosCount: 1,
+            photoTiles: [
+                RelayDockPhotoTile(
+                    id: "p1",
+                    name: "IMG_001.jpg",
+                    thumbnailPath: thumbURL.path(percentEncoded: false),
+                    dragFilePath: dragURL.path(percentEncoded: false)
+                )
+            ]
+        )
+        let spec = RelayDockWidgetBuilder.buildSpec(from: snapshot)
+        let atRest = try XCTUnwrap(spec["default_square"] as? [String: Any])
+        XCTAssertEqual(atRest["type"] as? String, "image")
+        XCTAssertEqual((atRest["source"] as? [String: Any])?["url"] as? String, compositedPath)
+
+        let specJSON = String(data: try JSONSerialization.data(withJSONObject: spec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
+        XCTAssertTrue(specJSON.contains("\"photo_grid\""))
+        XCTAssertTrue(specJSON.contains("relay.dock.photo.open.pixel-11.p1"))
+        XCTAssertTrue(specJSON.contains(dragURL.path(percentEncoded: false)))
+
+        // 4. Pixelsign credit included in Relay extension metadata
+        XCTAssertTrue(RelayExtensionMetadata.credits.attributions.contains { $0["url"] == "https://github.com/pixelsign/html5-device-mockups" })
     }
 }

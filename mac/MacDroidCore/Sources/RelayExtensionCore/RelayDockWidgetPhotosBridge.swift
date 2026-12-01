@@ -1,0 +1,135 @@
+import Foundation
+import MacDroidCore
+import RelayCore
+
+extension RelayExtensionController {
+    func triggerPhotosWarmupForActiveDevice() async {
+        let devices = await engine.currentSnapshots()
+        guard let targetId = resolvedTargetId(from: settingsStore.current, devices: devices),
+              let entity = await engine.registry.entity(id: targetId) else {
+            return
+        }
+        await ensurePhotoObservationStarted(for: entity)
+        await entity.photos.refreshIfNeeded()
+        let items = await entity.photos.state.items
+        if !items.isEmpty {
+            await entity.photos.requestThumbnails(Array(items.prefix(18).map(\.id)))
+        }
+    }
+
+    func ensurePhotoObservationStarted(for entity: DeviceEntity) async {
+        let deviceId = entity.id
+        guard photoObserverTasks[deviceId] == nil else { return }
+        let photosClient = await entity.photos
+
+        photoObserverTasks[deviceId] = Task { [weak self, weak entity] in
+            guard let self, let entity else { return }
+            let states = photosClient.states
+            let events = photosClient.events
+
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    for await state in states {
+                        if Task.isCancelled { break }
+                        if state.supported && state.items.isEmpty && !state.loading {
+                            await photosClient.refreshIfNeeded()
+                        } else if !state.items.isEmpty {
+                            await photosClient.requestThumbnails(Array(state.items.prefix(18).map(\.id)))
+                            await self.prefetchOriginalsForDrag(Array(state.items.prefix(6)), entity: entity)
+                        }
+                        await self.schedulePhotoDockRefresh()
+                    }
+                }
+                group.addTask {
+                    for await _ in events {
+                        if Task.isCancelled { break }
+                        await self.schedulePhotoDockRefresh()
+                    }
+                }
+            }
+        }
+    }
+
+    private func prefetchOriginalsForDrag(_ items: [PhotoItem], entity: DeviceEntity) async {
+        for item in items {
+            let key = "\(entity.id):\(item.id)"
+            guard !photoPrefetchedIds.contains(key) else { continue }
+            photoPrefetchedIds.insert(key)
+            if await entity.photos.cachedOriginalURL(for: item.id) == nil {
+                _ = await entity.photos.fetchFile(item.id, toCache: true)
+            }
+        }
+    }
+
+    private func schedulePhotoDockRefresh() {
+        photoEventPublishTask?.cancel()
+        photoEventPublishTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled else { return }
+            try? await self?.publishDockWidget()
+        }
+    }
+
+    func collectDockPhotoState(for entity: DeviceEntity) async -> (count: Int, loading: Bool, tiles: [RelayDockPhotoTile]) {
+        let state = await entity.photos.state
+        var tiles: [RelayDockPhotoTile] = []
+
+        for item in state.items.prefix(18) {
+            guard let thumbURL = await entity.photos.cachedThumbnailURL(for: item.id) else {
+                continue
+            }
+            let thumbPath = thumbURL.path(percentEncoded: false)
+            let dragPath: String
+            if let origURL = await entity.photos.cachedOriginalURL(for: item.id) {
+                dragPath = origURL.path(percentEncoded: false)
+            } else {
+                dragPath = ensureNamedDragAlias(photoId: item.id, name: item.name, sourceURL: thumbURL) ?? thumbPath
+            }
+            tiles.append(RelayDockPhotoTile(
+                id: item.id,
+                name: item.name,
+                thumbnailPath: thumbPath,
+                dragFilePath: dragPath
+            ))
+        }
+        return (state.items.count, state.loading, tiles)
+    }
+
+    func openDockPhotoPreview(deviceId: String, photoId: String) async {
+        guard let entity = await engine.registry.entity(id: deviceId) else { return }
+        switch await entity.photos.fetchFile(photoId, toCache: true) {
+        case .success(let url):
+            openFileURL(url)
+            statusNotice = nil
+        case .failure:
+            if let thumbURL = await entity.photos.cachedThumbnailURL(for: photoId) {
+                openFileURL(thumbURL)
+                statusNotice = "Opened cached preview."
+            } else {
+                statusNotice = "Could not fetch photo from phone."
+            }
+        }
+    }
+
+    private func ensureNamedDragAlias(photoId: String, name: String, sourceURL: URL) -> String? {
+        let fm = FileManager.default
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let dir = caches.appending(path: "com.archipelago.relay/photo-drag", directoryHint: .isDirectory)
+        let rawName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanBase = (rawName.isEmpty ? "photo-\(photoId)" : rawName)
+            .replacingOccurrences(of: "/", with: "-")
+        let finalName = (URL(fileURLWithPath: cleanBase).pathExtension.isEmpty) ? "\(cleanBase).jpg" : cleanBase
+        let destURL = dir.appending(path: "\(photoId)-\(finalName)")
+        let destPath = destURL.path(percentEncoded: false)
+        if fm.fileExists(atPath: destPath) {
+            return destPath
+        }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        do {
+            try fm.copyItem(at: sourceURL, to: destURL)
+            return destPath
+        } catch {
+            return nil
+        }
+    }
+}

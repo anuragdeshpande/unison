@@ -139,6 +139,26 @@ public actor PhotosClient {
         await requestPage(cursor: cursor, mode: .append)
     }
 
+    public func cachedThumbnailURL(for id: String) -> URL? {
+        thumbnails.url(for: id)
+    }
+
+    public func cachedOriginalURL(for id: String) -> URL? {
+        guard let url = cachedOriginals[id],
+              FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
+            return nil
+        }
+        return url
+    }
+
+    public func refreshIfNeeded() async {
+        guard state.supported, !state.loading else { return }
+        if state.items.isEmpty {
+            await requestAlbums()
+            await requestPage(cursor: nil, mode: .replace)
+        }
+    }
+
     /// Asks for thumbnails not cached and not already asked for in the last 20 s, at most 60 per message.
     public func requestThumbnails(_ ids: [String]) async {
         guard state.supported else { return }

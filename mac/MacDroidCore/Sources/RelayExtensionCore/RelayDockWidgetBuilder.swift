@@ -2,6 +2,21 @@ import Foundation
 import MacDroidCore
 import RelayCore
 
+/// Displayable photo thumbnail tile for Relay's Dock Widget Photos tab.
+public struct RelayDockPhotoTile: Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let thumbnailPath: String
+    public let dragFilePath: String?
+
+    public init(id: String, name: String, thumbnailPath: String, dragFilePath: String? = nil) {
+        self.id = id
+        self.name = name
+        self.thumbnailPath = thumbnailPath
+        self.dragFilePath = dragFilePath
+    }
+}
+
 /// Snapshot inputs for building Relay's redesigned 3-state Dock Widget (`At Rest`, `Hover`, `Vertical Expanded`).
 public struct RelayDockWidgetSnapshot: Equatable, Sendable {
     public let isEnabled: Bool
@@ -9,6 +24,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
     public let selectedDeviceId: String?
     public let activeTab: RelayDockTab
     public let mockupRepoBaseURL: String?
+    public let compositedMockupPath: String?
     public let activeExtras: PhoneExtrasState?
     public let activeMirror: MirrorState?
     public let notifications: [NotificationPosted]
@@ -16,6 +32,8 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
     public let recentTransfers: [TransferRecord]
     public let callsState: CallsState?
     public let photosCount: Int
+    public let photosLoading: Bool
+    public let photoTiles: [RelayDockPhotoTile]
     public let extensionsState: DeviceExtensionsSnapshot?
     public let statusMessage: String?
 
@@ -25,6 +43,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         selectedDeviceId: String?,
         activeTab: RelayDockTab = .phone,
         mockupRepoBaseURL: String? = nil,
+        compositedMockupPath: String? = nil,
         activeExtras: PhoneExtrasState? = nil,
         activeMirror: MirrorState? = nil,
         notifications: [NotificationPosted] = [],
@@ -32,6 +51,8 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         recentTransfers: [TransferRecord] = [],
         callsState: CallsState? = nil,
         photosCount: Int = 0,
+        photosLoading: Bool = false,
+        photoTiles: [RelayDockPhotoTile] = [],
         extensionsState: DeviceExtensionsSnapshot? = nil,
         statusMessage: String? = nil
     ) {
@@ -40,6 +61,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         self.selectedDeviceId = selectedDeviceId
         self.activeTab = activeTab
         self.mockupRepoBaseURL = mockupRepoBaseURL
+        self.compositedMockupPath = compositedMockupPath
         self.activeExtras = activeExtras
         self.activeMirror = activeMirror
         self.notifications = notifications
@@ -47,6 +69,8 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         self.recentTransfers = recentTransfers
         self.callsState = callsState
         self.photosCount = photosCount
+        self.photosLoading = photosLoading
+        self.photoTiles = photoTiles
         self.extensionsState = extensionsState
         self.statusMessage = statusMessage
     }
@@ -85,26 +109,52 @@ public enum RelayDockWidgetBuilder {
     // MARK: - State 1: At Rest (Square)
 
     private static func buildAtRestSquare(_ snapshot: RelayDockWidgetSnapshot) -> [String: Any] {
-        let connected = snapshot.devices.filter(\.connected)
-        let active = snapshot.activeDevice
+        guard let active = snapshot.activeDevice else {
+            return [
+                "type": "container",
+                "id": "relay_dock_square",
+                "axis": "vertical",
+                "alignment": "center",
+                "spacing": 4.0,
+                "children": [
+                    [
+                        "type": "image",
+                        "id": "relay_dock_square_icon",
+                        "source": ["kind": "system_symbol", "name": "iphone.slash"],
+                    ],
+                    [
+                        "type": "text",
+                        "id": "relay_dock_square_label",
+                        "content": "Pair",
+                        "style": "caption",
+                        "bold": true,
+                    ],
+                ],
+            ]
+        }
 
-        let iconName: String
+        if let compositePath = snapshot.compositedMockupPath, !compositePath.isEmpty {
+            return [
+                "type": "image",
+                "id": "relay_dock_square_mockup_\(active.id)",
+                "source": ["kind": "file", "name": "mockup", "url": compositePath],
+                "width": 22.0,
+                "height": 44.0,
+                "corner_radius": 4.0,
+            ]
+        }
+
+        let connected = snapshot.devices.filter(\.connected)
+        let iconName = connected.isEmpty ? "iphone.and.arrow.left.and.arrow.right" : "iphone.radiowaves.left.and.right"
         let heroLabel: String
-        if snapshot.devices.isEmpty {
-            iconName = "iphone.slash"
-            heroLabel = "Pair"
-        } else if connected.isEmpty {
-            iconName = "iphone.and.arrow.left.and.arrow.right"
+        if connected.isEmpty {
             heroLabel = "Idle"
+        } else if connected.count > 1 {
+            heroLabel = "\(connected.count) live"
+        } else if let battery = active.battery {
+            heroLabel = "\(battery)%"
         } else {
-            iconName = "iphone.radiowaves.left.and.right"
-            if connected.count > 1 {
-                heroLabel = "\(connected.count) live"
-            } else if let battery = active?.battery {
-                heroLabel = "\(battery)%"
-            } else {
-                heroLabel = "Live"
-            }
+            heroLabel = "Live"
         }
 
         return [
@@ -341,23 +391,11 @@ public enum RelayDockWidgetBuilder {
             repoBaseURL: snapshot.mockupRepoBaseURL
         )
 
-        var visualChildren: [[String: Any]] = [[
-            "type": "image",
-            "id": "relay_dock_phone_mockup",
-            "source": mockup.preferredSourceDictionary,
-            "width": 40.0,
-            "height": 76.0,
-            "corner_radius": 8.0,
-        ]]
-        if let wpPath = snapshot.extensionsState?.wallpaperImagePath, !wpPath.isEmpty {
-            visualChildren.append([
-                "type": "image",
-                "id": "relay_dock_wallpaper_preview",
-                "source": ["kind": "file", "name": "wallpaper", "url": wpPath],
-                "width": 34.0,
-                "height": 64.0,
-                "corner_radius": 6.0,
-            ])
+        let mockupSource: [String: Any]
+        if let compositePath = snapshot.compositedMockupPath, !compositePath.isEmpty {
+            mockupSource = ["kind": "file", "name": "mockup", "url": compositePath]
+        } else {
+            mockupSource = mockup.preferredSourceDictionary
         }
 
         return [
@@ -368,12 +406,12 @@ public enum RelayDockWidgetBuilder {
             "spacing": 4.0,
             "children": [
                 [
-                    "type": "container",
-                    "id": "relay_dock_mockup_stage",
-                    "axis": "horizontal",
-                    "alignment": "center",
-                    "spacing": 8.0,
-                    "children": visualChildren,
+                    "type": "image",
+                    "id": "relay_dock_phone_mockup",
+                    "source": mockupSource,
+                    "width": 44.0,
+                    "height": 88.0,
+                    "corner_radius": 8.0,
                 ],
                 [
                     "type": "text",

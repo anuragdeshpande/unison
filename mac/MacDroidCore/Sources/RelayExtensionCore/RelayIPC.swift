@@ -126,6 +126,15 @@ public enum RelayExtensionMetadata {
                 "summary": "X.509 certificate generation and SHA-256 fingerprint pinning.",
                 "icon_name": "key.fill",
             ],
+            [
+                "id": "relay-dep-pixelsign",
+                "title": "pixelsign/html5-device-mockups",
+                "author": "Pixelsign",
+                "license": "MIT",
+                "url": "https://github.com/pixelsign/html5-device-mockups",
+                "summary": "High-resolution external phone device mockup frames used in Relay's Dock Widget.",
+                "icon_name": "iphone",
+            ],
         ]
     )
 }

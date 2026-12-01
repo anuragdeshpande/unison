@@ -20,14 +20,25 @@ extension RelayExtensionController {
         var recentTransfers: [TransferRecord] = []
         var callsState: CallsState?
         var photosCount = 0
+        var photosLoading = false
+        var photoTiles: [RelayDockPhotoTile] = []
         var extState: DeviceExtensionsSnapshot?
+        var compositedMockupPath: String?
 
         if let targetId, let entity = await engine.registry.entity(id: targetId) {
             let record = await entity.record
-            DeviceMockupCatalog.prefetchInBackground(
+            let mockup = DeviceMockupCatalog.resolve(
                 model: record.model,
                 platform: record.platform,
                 repoBaseURL: persistent.mockupRepoBaseURL
+            )
+            DeviceMockupCatalog.prefetchInBackground(
+                model: record.model,
+                platform: record.platform,
+                repoBaseURL: persistent.mockupRepoBaseURL,
+                onDownloaded: { [weak self] in
+                    Task { try? await self?.publishDockWidget() }
+                }
             )
             activeExtras = await entity.extras.state
             activeMirror = await entity.mirror.state
@@ -36,8 +47,22 @@ extension RelayExtensionController {
             let transferSnap = await entity.transfers.snapshot
             recentTransfers = transferSnap.active + transferSnap.history
             callsState = await entity.calls.state
-            photosCount = await entity.photos.state.items.count
             extState = await entity.extensions.currentState
+
+            compositedMockupPath = PhoneMockupCompositor.composite(
+                deviceId: record.id,
+                slug: mockup.slug,
+                mockupLocalPath: mockup.localCachedPath,
+                wallpaperImagePath: extState?.wallpaperImagePath,
+                primaryHex: extState?.wallpaper?.primaryHex,
+                secondaryHex: extState?.wallpaper?.secondaryHex
+            )
+
+            await ensurePhotoObservationStarted(for: entity)
+            let photosSnap = await collectDockPhotoState(for: entity)
+            photosCount = photosSnap.count
+            photosLoading = photosSnap.loading
+            photoTiles = photosSnap.tiles
         }
 
         let spec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
@@ -46,6 +71,7 @@ extension RelayExtensionController {
             selectedDeviceId: targetId,
             activeTab: activeDockTab,
             mockupRepoBaseURL: persistent.mockupRepoBaseURL,
+            compositedMockupPath: compositedMockupPath,
             activeExtras: activeExtras,
             activeMirror: activeMirror,
             notifications: notifications,
@@ -53,6 +79,8 @@ extension RelayExtensionController {
             recentTransfers: recentTransfers,
             callsState: callsState,
             photosCount: photosCount,
+            photosLoading: photosLoading,
+            photoTiles: photoTiles,
             extensionsState: extState,
             statusMessage: statusNotice
         ))
@@ -92,6 +120,9 @@ extension RelayExtensionController {
             if let raw = (value as? String), let tab = RelayDockTab(rawValue: raw) {
                 activeDockTab = tab
                 statusNotice = nil
+                if tab == .photos {
+                    await triggerPhotosWarmupForActiveDevice()
+                }
                 try await publishDockWidget()
             }
             return true
@@ -167,6 +198,29 @@ extension RelayExtensionController {
             _ = await auxiliaryLauncher.open(.sendFilePicker(deviceId: deviceId))
             statusNotice = "File picker opened."
             try await publishDockWidget()
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.photos.refresh.") {
+            let deviceId = String(actionId.dropFirst("relay.dock.photos.refresh.".count))
+            if let entity = await engine.registry.entity(id: deviceId) {
+                await ensurePhotoObservationStarted(for: entity)
+                await entity.photos.select(album: "all")
+                await entity.photos.refreshIfNeeded()
+                let items = await entity.photos.state.items
+                await entity.photos.requestThumbnails(Array(items.prefix(18).map(\.id)))
+            }
+            try await publishDockWidget()
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.photo.open.") {
+            let rest = String(actionId.dropFirst("relay.dock.photo.open.".count))
+            let parts = rest.split(separator: ".", maxSplits: 1).map(String.init)
+            if parts.count == 2 {
+                await openDockPhotoPreview(deviceId: parts[0], photoId: parts[1])
+                try await publishDockWidget()
+            }
             return true
         }
 

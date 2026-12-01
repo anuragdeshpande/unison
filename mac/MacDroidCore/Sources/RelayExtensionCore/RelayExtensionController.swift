@@ -30,6 +30,9 @@ public actor RelayExtensionController {
     var permissionWarning: String?
     var statusNotice: String?
     var activeDockTab: RelayDockTab = .phone
+    var photoObserverTasks: [String: Task<Void, Never>] = [:]
+    var photoPrefetchedIds: Set<String> = []
+    var photoEventPublishTask: Task<Void, Never>?
 
     public init(
         engine: RelayEngine,
@@ -188,6 +191,11 @@ public actor RelayExtensionController {
 
     func stopRuntimeServices() async {
         stopLiveEventObservation()
+        photoEventPublishTask?.cancel()
+        photoEventPublishTask = nil
+        for task in photoObserverTasks.values { task.cancel() }
+        photoObserverTasks.removeAll()
+        photoPrefetchedIds.removeAll()
         if let server = controlServer {
             await server.stop()
             controlServer = nil
