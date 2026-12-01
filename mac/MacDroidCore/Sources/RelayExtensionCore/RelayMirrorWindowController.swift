@@ -169,6 +169,10 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                 guard let self, self.isCameraOverlayOn else { return }
                 self.cameraOverlayView.reposition()
             }
+            canvas.onMagnify = { [weak self] magnification in
+                guard let self, self.isCameraOverlayOn else { return }
+                self.cameraOverlayView.applyMagnification(magnification)
+            }
 
             studioBar.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(studioBar)
@@ -292,7 +296,7 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                     self.cameraOverlayView.reposition()
                     self.cameraOverlayView.isHidden = false
                     self.studioBar.setCameraActive(true)
-                    self.toastBanner.show("Drag camera bubble · Double-click to resize", duration: 2.4)
+                    self.toastBanner.show("Drag to move · Pinch to resize", duration: 2.4)
                 }
             }
         }

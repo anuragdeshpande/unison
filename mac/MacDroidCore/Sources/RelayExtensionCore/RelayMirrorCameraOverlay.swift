@@ -8,6 +8,8 @@ import Foundation
 /// and mapping 1:1 into CoreImage bottom-left pixel coordinates during MP4 recording compositing.
 public struct RelayMirrorCameraOverlayLayout: Equatable, Sendable {
     public static let sizePresets: [CGFloat] = [0.18, 0.24, 0.32]
+    public static let minSizeFraction: CGFloat = 0.12
+    public static let maxSizeFraction: CGFloat = 0.55
 
     public var normalizedCenterX: CGFloat
     public var normalizedCenterY: CGFloat
@@ -20,7 +22,7 @@ public struct RelayMirrorCameraOverlayLayout: Equatable, Sendable {
     ) {
         self.normalizedCenterX = min(max(normalizedCenterX, 0.0), 1.0)
         self.normalizedCenterY = min(max(normalizedCenterY, 0.0), 1.0)
-        self.sizeFraction = min(max(sizeFraction, 0.10), 0.48)
+        self.sizeFraction = min(max(sizeFraction, Self.minSizeFraction), Self.maxSizeFraction)
     }
 
     /// Cycles through preset PiP bubble diameters (`18%`, `24%`, `32%` of short edge).
@@ -32,6 +34,24 @@ public struct RelayMirrorCameraOverlayLayout: Equatable, Sendable {
         return RelayMirrorCameraOverlayLayout(
             normalizedCenterX: normalizedCenterX,
             normalizedCenterY: normalizedCenterY,
+            sizeFraction: nextFraction
+        )
+    }
+
+    /// Scales the PiP bubble continuously from trackpad pinch (`NSEvent.magnification`) while keeping it inside `pictureRect`.
+    public func scaled(by magnification: CGFloat, in pictureRect: CGRect, inset: CGFloat = 8.0) -> Self {
+        let factor = max(0.25, 1.0 + magnification)
+        let nextFraction = min(max(sizeFraction * factor, Self.minSizeFraction), Self.maxSizeFraction)
+        let resized = RelayMirrorCameraOverlayLayout(
+            normalizedCenterX: normalizedCenterX,
+            normalizedCenterY: normalizedCenterY,
+            sizeFraction: nextFraction
+        )
+        guard !pictureRect.isEmpty else { return resized }
+        let clamped = resized.frame(in: pictureRect, inset: inset)
+        return RelayMirrorCameraOverlayLayout(
+            normalizedCenterX: (clamped.midX - pictureRect.minX) / pictureRect.width,
+            normalizedCenterY: (clamped.midY - pictureRect.minY) / pictureRect.height,
             sizeFraction: nextFraction
         )
     }
@@ -203,23 +223,31 @@ final class RelayMirrorCameraCapture: NSObject, AVCaptureVideoDataOutputSampleBu
             ?? AVCaptureDevice.default(for: .video)
     }
 
+    @MainActor
     private static func makePreviewLayer(for session: AVCaptureSession) -> AVCaptureVideoPreviewLayer {
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
-        layer.setAffineTransform(CGAffineTransform(scaleX: -1, y: 1))
+        layer.masksToBounds = true
+        layer.cornerCurve = .circular
+        if let conn = layer.connection, conn.isVideoMirroringSupported {
+            conn.automaticallyAdjustsVideoMirroring = false
+            conn.isVideoMirrored = true
+        }
         return layer
     }
 }
 
 /// Interactive circular front-camera bubble rendered above the mirror canvas.
-/// Intercepts pointer events locally so dragging or resizing never sends touch input to the phone.
+/// Intercepts pointer and pinch events locally so dragging never moves the window or taps the phone.
 @MainActor
 final class RelayMirrorCameraOverlayView: NSView {
     var layoutState = RelayMirrorCameraOverlayLayout()
     var onLayoutChange: (RelayMirrorCameraOverlayLayout) -> Void = { _ in }
     var boundsProvider: () -> CGRect = { .zero }
 
-    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private(set) var previewLayer: AVCaptureVideoPreviewLayer?
+    private let previewMaskLayer = CAShapeLayer()
+    private let borderRingLayer = CAShapeLayer()
     private var dragGrabOffset = CGPoint.zero
     private var isDragging = false
 
@@ -228,39 +256,91 @@ final class RelayMirrorCameraOverlayView: NSView {
         wantsLayer = true
         let root = CALayer()
         root.masksToBounds = true
+        root.cornerCurve = .circular
         root.backgroundColor = NSColor.black.withAlphaComponent(0.85).cgColor
-        root.borderWidth = 2.0
-        root.borderColor = NSColor.white.withAlphaComponent(0.88).cgColor
         layer = root
-        toolTip = "Drag to reposition camera · Double-click to resize"
+
+        borderRingLayer.fillColor = NSColor.clear.cgColor
+        borderRingLayer.strokeColor = NSColor.white.withAlphaComponent(0.88).cgColor
+        borderRingLayer.lineWidth = 2.0
+        borderRingLayer.zPosition = 10
+        root.addSublayer(borderRingLayer)
+
+        toolTip = "Drag to move · Pinch to resize · Double-click to cycle size"
     }
 
     required init?(coder: NSCoder) { nil }
 
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func attachPreviewLayer(_ preview: AVCaptureVideoPreviewLayer?) {
+        previewLayer?.mask = nil
         previewLayer?.removeFromSuperlayer()
         previewLayer = preview
-        guard let preview else { return }
-        preview.frame = bounds
-        preview.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-        layer?.addSublayer(preview)
+        if let preview {
+            preview.masksToBounds = true
+            preview.cornerCurve = .circular
+            preview.mask = previewMaskLayer
+            layer?.insertSublayer(preview, below: borderRingLayer)
+            if let conn = preview.connection, conn.isVideoMirroringSupported {
+                conn.automaticallyAdjustsVideoMirroring = false
+                conn.isVideoMirrored = true
+            }
+        }
+        syncCircularGeometry()
     }
 
     override func layout() {
         super.layout()
-        layer?.cornerRadius = bounds.width * 0.5
-        previewLayer?.frame = bounds
+        syncCircularGeometry()
     }
 
     func reposition() {
         let picRect = boundsProvider()
         guard !picRect.isEmpty else { return }
         frame = layoutState.frame(in: picRect)
-        layer?.cornerRadius = frame.width * 0.5
-        previewLayer?.frame = bounds
+        syncCircularGeometry()
+    }
+
+    private func syncCircularGeometry() {
+        let rect = bounds
+        let radius = rect.width * 0.5
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = .circular
+        layer?.masksToBounds = true
+
+        if let previewLayer {
+            previewLayer.bounds = rect
+            previewLayer.position = CGPoint(x: rect.midX, y: rect.midY)
+            previewLayer.cornerRadius = radius
+            previewLayer.cornerCurve = .circular
+            previewLayer.masksToBounds = true
+            previewMaskLayer.frame = rect
+            previewMaskLayer.path = CGPath(ellipseIn: rect, transform: nil)
+            if previewLayer.mask !== previewMaskLayer {
+                previewLayer.mask = previewMaskLayer
+            }
+        }
+
+        borderRingLayer.frame = rect
+        borderRingLayer.path = CGPath(ellipseIn: rect.insetBy(dx: 1.0, dy: 1.0), transform: nil)
+        CATransaction.commit()
+    }
+
+    func applyMagnification(_ magnification: CGFloat) {
+        let picRect = boundsProvider()
+        guard !picRect.isEmpty else { return }
+        layoutState = layoutState.scaled(by: magnification, in: picRect)
+        reposition()
+        onLayoutChange(layoutState)
+    }
+
+    override func magnify(with event: NSEvent) {
+        applyMagnification(event.magnification)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -279,7 +359,7 @@ final class RelayMirrorCameraOverlayView: NSView {
         let pt = container.convert(event.locationInWindow, from: nil)
         dragGrabOffset = CGPoint(x: frame.midX - pt.x, y: frame.midY - pt.y)
         isDragging = true
-        layer?.borderColor = NSColor.white.cgColor
+        borderRingLayer.strokeColor = NSColor.white.cgColor
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -295,6 +375,6 @@ final class RelayMirrorCameraOverlayView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         isDragging = false
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.88).cgColor
+        borderRingLayer.strokeColor = NSColor.white.withAlphaComponent(0.88).cgColor
     }
 }

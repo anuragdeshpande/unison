@@ -168,6 +168,7 @@ final class RelayMirrorCanvasView: NSView {
     var controlEnabled = false
     var onInput: (MirrorInputCommand) -> Void = { _ in }
     var onLayoutBoundsChange: (() -> Void)?
+    var onMagnify: ((CGFloat) -> Void)?
     private var throttle = MoveThrottle()
     private var isDragging = false
 
@@ -185,8 +186,13 @@ final class RelayMirrorCanvasView: NSView {
     required init?(coder: NSCoder) { nil }
 
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { !controlEnabled }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func magnify(with event: NSEvent) {
+        onMagnify?(event.magnification)
+    }
 
     override func layout() {
         super.layout()

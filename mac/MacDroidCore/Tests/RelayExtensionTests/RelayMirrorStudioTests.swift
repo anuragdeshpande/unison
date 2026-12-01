@@ -244,4 +244,37 @@ final class RelayMirrorStudioTests: XCTestCase {
         let rightClamped = RelayMirrorHoverTooltip.clampedOriginX(buttonMidX: 308, tooltipWidth: 130, containerWidth: 320)
         XCTAssertEqual(rightClamped, 182.0, accuracy: 0.01)
     }
+
+    @MainActor
+    func testCameraOverlayPinchResizeClampingAndCircularNoWindowDrag() {
+        let picRect = CGRect(x: 0, y: 0, width: 320, height: 640)
+        let overlay = RelayMirrorCameraOverlayView(frame: .zero)
+        overlay.boundsProvider = { picRect }
+        let fakeSession = AVCaptureSession()
+        let previewLayer = AVCaptureVideoPreviewLayer(session: fakeSession)
+        overlay.attachPreviewLayer(previewLayer)
+
+        XCTAssertFalse(overlay.mouseDownCanMoveWindow, "Dragging camera overlay must never drag the mirror window")
+
+        // Enlarge near edge via pinch -> grows sizeFraction and stays inside pictureRect
+        overlay.layoutState = RelayMirrorCameraOverlayLayout(normalizedCenterX: 0.95, normalizedCenterY: 0.95, sizeFraction: 0.24)
+        overlay.applyMagnification(0.50)
+        XCTAssertEqual(overlay.layoutState.sizeFraction, 0.36, accuracy: 0.001)
+        XCTAssertTrue(picRect.contains(overlay.frame))
+
+        // Pinch bounds clamp cleanly to maxSizeFraction and minSizeFraction
+        overlay.applyMagnification(2.0)
+        XCTAssertEqual(overlay.layoutState.sizeFraction, RelayMirrorCameraOverlayLayout.maxSizeFraction, accuracy: 0.001)
+        overlay.applyMagnification(-0.95)
+        overlay.applyMagnification(-0.95)
+        XCTAssertEqual(overlay.layoutState.sizeFraction, RelayMirrorCameraOverlayLayout.minSizeFraction, accuracy: 0.001)
+
+        // Both overlay host layer & previewLayer must carry circular radius + masksToBounds + shape mask
+        overlay.reposition()
+        XCTAssertEqual(overlay.layer?.cornerRadius ?? -1, overlay.bounds.width * 0.5, accuracy: 0.1)
+        XCTAssertTrue(overlay.layer?.masksToBounds ?? false)
+        XCTAssertEqual(previewLayer.cornerRadius, overlay.bounds.width * 0.5, accuracy: 0.1)
+        XCTAssertTrue(previewLayer.masksToBounds)
+        XCTAssertNotNil(previewLayer.mask)
+    }
 }

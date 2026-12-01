@@ -136,7 +136,12 @@ public final class RelayMirrorFrameCompositor: @unchecked Sendable {
         }()
 
         let pair = (mask: maskImage, ring: ringImage)
-        lock.withLock { cachedAssetsByDiameter[diameter] = pair }
+        lock.withLock {
+            if cachedAssetsByDiameter.count >= 24 {
+                cachedAssetsByDiameter.removeAll(keepingCapacity: true)
+            }
+            cachedAssetsByDiameter[diameter] = pair
+        }
         return pair
     }
 
