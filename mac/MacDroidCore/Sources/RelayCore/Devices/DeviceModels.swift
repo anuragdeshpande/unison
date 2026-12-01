@@ -63,6 +63,9 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
     public var mirrorQuality: Int
     public var mirrorFPS: Int
     public var mirrorAudio: Bool
+    public var mirrorKeepOnTop: Bool
+    public var mirrorShowLatency: Bool
+    public var mirrorVolumeLevel: Float
 
     public init(
         receiveFolderPath: String? = nil,
@@ -74,7 +77,10 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         incomingCallsEnabled: Bool = true,
         mirrorQuality: Int = MirrorOptions.sharp,
         mirrorFPS: Int = 60,
-        mirrorAudio: Bool = true
+        mirrorAudio: Bool = true,
+        mirrorKeepOnTop: Bool = false,
+        mirrorShowLatency: Bool = true,
+        mirrorVolumeLevel: Float = 1.0
     ) {
         self.receiveFolderPath = receiveFolderPath
         self.askEachTime = askEachTime
@@ -86,6 +92,9 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         self.mirrorQuality = mirrorQuality
         self.mirrorFPS = mirrorFPS
         self.mirrorAudio = mirrorAudio
+        self.mirrorKeepOnTop = mirrorKeepOnTop
+        self.mirrorShowLatency = mirrorShowLatency
+        self.mirrorVolumeLevel = mirrorVolumeLevel
     }
 }
 

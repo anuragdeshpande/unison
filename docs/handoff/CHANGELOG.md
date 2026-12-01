@@ -4,6 +4,13 @@ Newest first. Every change to the repo adds an entry here (see "Keep the handoff
 
 Format: `## YYYY-MM-DD — title`, then what changed, why, the branch or commits, and how it was verified.
 
+## 2026-11-30 — Relay: 1:1 UI-to-API & Archipelago surface parity audit (#204) (main)
+- **What:**
+  - Audited all 54 Swift files in `mac/MacDroid/` and documented the 1:1 parity mapping in `docs/handoff/RELAY-UI-API-PARITY.md` plus machine-checkable `RelayParityCatalog`.
+  - Closed all discovered API gaps in `RelayCore`: headless `QRCodeRenderer` (`CoreImage` PNG `data_url`), `getHostStatus`, enriched `PairingWindowInfo`, `clearAllNotifications`, `copyClipboardItem`, `resendClipboardItem`, `sendClipboardImage`, `broadcastLocalClipboard`, `clearCallNotice`, `getExtrasState`, `getMirrorState`, `sendMirrorInput`, `loadMorePhotos`, `requestPhotoThumbnails`, `fetchPhoto`, and `DevicePolicy` mirror fields.
+- **Why:** Ensure 100% of legacy Unison UI functionality works headlessly via `RelayEngine` and Archipelago surfaces (`anuragdeshpande/archipelago-universal#204`).
+- **Verified:** `swift test --package-path mac/MacDroidCore` — 377/377 `MacDroidCoreTests` + 6/6 `RelayCoreTests` (including `ParityAuditTests`) passed with zero warnings.
+
 ## 2026-11-30 — Relay: AGPL-3.0 relicense, README refactor, and 3-layer multi-device RelayCore (main)
 - **What:**
   - Relicensed derivative and new work under **GNU AGPL-3.0-or-later** (`LICENSE`) and added `NOTICE` preserving upstream MIT `Copyright (c) 2026 Venu005` (`https://github.com/Venu005/unison`).
