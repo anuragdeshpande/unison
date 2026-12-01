@@ -59,7 +59,8 @@ extension RelayExtensionController {
                     appButtonActionIds: buttonTokens,
                     muteActionId: muteToken,
                     dismissActionId: dismissToken
-                )
+                ),
+                previewMode: policy.notificationPreviewMode
             )
             try? writer.sendEvent(method: "set_live_activity", payload: payload)
 
@@ -267,30 +268,43 @@ extension RelayExtensionController {
 
         switch kind {
         case "notification":
+            let key = payload["key"] as? String ?? "k1"
+            let actionTitles = (payload["actions"] as? [String])?.filter { !$0.isEmpty } ?? ["Mark Read"]
+            let buttons = actionTitles.enumerated().map { NotificationButton(index: $0.offset, title: $0.element) }
+            let canReply = (payload["can_reply"] as? Bool) ?? true
             let posted = NotificationPosted(
-                key: payload["key"] as? String ?? "k1",
+                key: key,
                 packageName: payload["package"] as? String ?? "com.messaging.app",
                 appName: payload["app_name"] as? String ?? "Messages",
                 title: payload["title"] as? String ?? "Hello",
                 text: payload["text"] as? String ?? "Meet at 5?",
                 postedAt: 1_700_000_000_000,
-                actions: [NotificationButton(index: 0, title: "Mark Read")],
-                canReply: true,
+                actions: buttons,
+                canReply: canReply,
                 iconHash: "",
                 isUpdate: false
             )
+            let activityId = RelayLiveActivityBuilder.notificationActivityId(deviceId: deviceId, key: posted.key)
+            let buttonTokens = buttons.indices.map { idx in
+                registerLiveAction(.triggerNotificationAction(deviceId: deviceId, key: posted.key, actionIndex: idx, activityId: activityId), prefix: "relay.notif.action")
+            }
             let tokens = RelayNotificationActionTokens(
-                replyActionId: registerLiveAction(.replyNotification(deviceId: deviceId, key: posted.key, activityId: RelayLiveActivityBuilder.notificationActivityId(deviceId: deviceId, key: posted.key)), prefix: "relay.notif.reply"),
-                appButtonActionIds: [registerLiveAction(.triggerNotificationAction(deviceId: deviceId, key: posted.key, actionIndex: 0, activityId: RelayLiveActivityBuilder.notificationActivityId(deviceId: deviceId, key: posted.key)), prefix: "relay.notif.action")],
-                muteActionId: registerLiveAction(.muteNotificationApp(deviceId: deviceId, packageName: posted.packageName, activityId: RelayLiveActivityBuilder.notificationActivityId(deviceId: deviceId, key: posted.key)), prefix: "relay.notif.mute"),
-                dismissActionId: registerLiveAction(.dismissNotification(deviceId: deviceId, key: posted.key, activityId: RelayLiveActivityBuilder.notificationActivityId(deviceId: deviceId, key: posted.key)), prefix: "relay.notif.dismiss")
+                replyActionId: canReply ? registerLiveAction(.replyNotification(deviceId: deviceId, key: posted.key, activityId: activityId), prefix: "relay.notif.reply") : nil,
+                appButtonActionIds: buttonTokens,
+                muteActionId: registerLiveAction(.muteNotificationApp(deviceId: deviceId, packageName: posted.packageName, activityId: activityId), prefix: "relay.notif.mute"),
+                dismissActionId: registerLiveAction(.dismissNotification(deviceId: deviceId, key: posted.key, activityId: activityId), prefix: "relay.notif.dismiss")
             )
+            let entity = await engine.registry.entity(id: deviceId)
+            let policy = await entity?.record.policy ?? settingsStore.current.defaultPolicy
+            let rawMode = (payload["preview_mode"] as? String)?.lowercased()
+            let previewMode = rawMode.flatMap(NotificationPreviewMode.init(rawValue:)) ?? policy.notificationPreviewMode
             let activity = RelayLiveActivityBuilder.notificationActivity(
                 deviceId: deviceId,
                 deviceName: deviceName,
                 multiDevice: (payload["multi_device"] as? Bool) ?? true,
                 posted: posted,
-                tokens: tokens
+                tokens: tokens,
+                previewMode: previewMode
             )
             try? writer.sendEvent(method: "set_live_activity", payload: activity)
 

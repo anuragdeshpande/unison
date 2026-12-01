@@ -69,7 +69,8 @@ public enum RelayLiveActivityBuilder {
         deviceName: String,
         multiDevice: Bool,
         posted: NotificationPosted,
-        tokens: RelayNotificationActionTokens
+        tokens: RelayNotificationActionTokens,
+        previewMode: NotificationPreviewMode = .partial
     ) -> [String: Any] {
         let activityId = notificationActivityId(deviceId: deviceId, key: posted.key)
         let compactApp = multiDevice ? "\(posted.appName) · \(deviceName)" : posted.appName
@@ -154,9 +155,18 @@ public enum RelayLiveActivityBuilder {
             "alignment": "leading",
         ])
 
+        let durationSeconds: TimeInterval = {
+            switch previewMode {
+            case .minimal: return 4.0
+            case .partial: return 5.5
+            case .full: return 7.0
+            }
+        }()
+
         return [
             "id": activityId,
-            "duration_seconds": 4.0,
+            "presentation_mode": previewMode.rawValue,
+            "duration_seconds": durationSeconds,
             "leading": compactPair(id: "\(activityId)_lead", icon: "bell.badge.fill", text: compactApp),
             "trailing": compactText(id: "\(activityId)_trail", text: titlePreview),
             "expanded": verticalStack(id: "\(activityId)_exp", children: detailChildren),

@@ -238,6 +238,20 @@ extension RelaySettingsPaneBuilder {
                     "action_id": "relay.notifications.enabled",
                 ],
                 [
+                    "type": "segmented_control",
+                    "id": "relay_notif_preview_mode",
+                    "label": "Surface Preview",
+                    "subtitle": "Choose how incoming phone notifications appear in Archipelago",
+                    "info_text": "Minimal shows the notification only in the wings (hover to preview). Partial expands a compact card with preview text and action buttons. Full expands the full message with inline reply and action buttons.",
+                    "selected_id": policy.notificationPreviewMode.rawValue,
+                    "options": [
+                        ["id": NotificationPreviewMode.minimal.rawValue, "label": "Minimal"],
+                        ["id": NotificationPreviewMode.partial.rawValue, "label": "Partial"],
+                        ["id": NotificationPreviewMode.full.rawValue, "label": "Full"],
+                    ],
+                    "action_id": "relay.notifications.preview_mode",
+                ],
+                [
                     "type": "navigation_link",
                     "id": "relay_nav_muted_apps",
                     "title": "Muted Apps",

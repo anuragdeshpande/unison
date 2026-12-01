@@ -221,4 +221,106 @@ final class RelayLiveActivityTests: XCTestCase {
 
         await controller.stop()
     }
+
+    func testNotificationPreviewModesSettingsPersistenceAndActionButtons() async throws {
+        let stateRoot = try makeTempDir()
+        // Verify backward-compatible DevicePolicy decode defaults to .partial
+        let legacyPolicy = try JSONDecoder().decode(DevicePolicy.self, from: Data("{}".utf8))
+        XCTAssertEqual(legacyPolicy.notificationPreviewMode, .partial)
+
+        let phone = DeviceRecord(id: "phone-1", fingerprint: "fp-1", name: "Pixel 9", model: "Pixel 9")
+        let store = InMemoryDeviceStore(devices: [phone], defaultDeviceId: "phone-1")
+        let identity = try Identity.generate(commonName: "Relay Preview Test")
+        let engine = RelayEngine(
+            store: store,
+            macName: "Relay Preview Test",
+            appVersion: "0.1.0",
+            stateRoot: stateRoot,
+            hostFingerprint: identity.fingerprint
+        )
+        let sim = SimulatedTransportAdapter(registry: engine.registry)
+        await engine.addAdapter(sim)
+
+        let capture = makeFrameCapture()
+        let controller = RelayExtensionController(
+            engine: engine,
+            stateRoot: stateRoot,
+            writer: capture.writer,
+            networkEnabled: true,
+            startControlServer: false,
+            copyToPasteboard: { _ in }
+        )
+
+        try await controller.start()
+        let initialPane = try XCTUnwrap(
+            try capture.popAll()
+                .filter { ($0["method"] as? String) == "set_settings_pane" }
+                .last?["payload"] as? [String: Any]
+        )
+        let paneJSON = String(data: try JSONSerialization.data(withJSONObject: initialPane), encoding: .utf8) ?? ""
+        XCTAssertTrue(paneJSON.contains("relay_notif_preview_mode"))
+        XCTAssertTrue(paneJSON.contains("relay.notifications.preview_mode"))
+        XCTAssertTrue(paneJSON.contains("\"Minimal\"") && paneJSON.contains("\"Partial\"") && paneJSON.contains("\"Full\""))
+
+        let peer = try await sim.connect(fingerprint: "fp-1", deviceName: "Pixel 9")
+        try await Task.sleep(for: .milliseconds(40))
+        _ = try capture.popAll()
+
+        for (index, mode) in [NotificationPreviewMode.minimal, .partial, .full].enumerated() {
+            let changeData = try JSONSerialization.data(withJSONObject: [
+                "name": "value_changed",
+                "control_id": "relay_notif_preview_mode",
+                "action_id": "relay.notifications.preview_mode",
+                "value": mode.rawValue,
+            ])
+            try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "value_changed", payloadData: changeData))
+            _ = try capture.popAll()
+
+            try peer.sendToMac(.notificationPosted(NotificationPosted(
+                key: "notif-\(index)",
+                packageName: "com.chat.app",
+                appName: "Messages",
+                title: "Alex",
+                text: "See you soon!",
+                postedAt: 1_700_000_000_000 + Int64(index),
+                actions: [
+                    NotificationButton(index: 0, title: "Mark Read"),
+                    NotificationButton(index: 1, title: "Archive"),
+                ],
+                canReply: true,
+                iconHash: "",
+                isUpdate: false
+            )))
+            try await Task.sleep(for: .milliseconds(50))
+
+            let frames = try capture.popAll().filter { ($0["method"] as? String) == "set_live_activity" }
+            let payload = try XCTUnwrap(frames.last?["payload"] as? [String: Any])
+            XCTAssertEqual(payload["presentation_mode"] as? String, mode.rawValue)
+
+            let expanded = try XCTUnwrap(payload["expanded"] as? [String: Any])
+            let children = try XCTUnwrap(expanded["children"] as? [[String: Any]])
+            let btnGroup = try XCTUnwrap(children.first(where: { ($0["type"] as? String) == "button_group" }))
+            let buttons = try XCTUnwrap(btnGroup["buttons"] as? [[String: Any]])
+            let titles = buttons.compactMap { $0["title"] as? String }
+            XCTAssertEqual(titles, ["Mark Read", "Archive", "Mute", "Dismiss"])
+
+            if mode == .full {
+                let archiveId = try XCTUnwrap(buttons.first(where: { ($0["title"] as? String) == "Archive" })?["action_id"] as? String)
+                let clickData = try JSONSerialization.data(withJSONObject: ["name": "button_clicked", "action_id": archiveId])
+                try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "button_clicked", payloadData: clickData))
+                try await Task.sleep(for: .milliseconds(40))
+                XCTAssertTrue(peer.sentFromMac().contains(where: {
+                    if case .notificationAction(let act) = $0 {
+                        return act.key == "notif-\(index)" && act.actionIndex == 1
+                    }
+                    return false
+                }))
+            }
+        }
+
+        let reloaded = RelayExtensionSettingsStore(stateRoot: stateRoot)
+        XCTAssertEqual(reloaded.current.defaultPolicy.notificationPreviewMode, .full)
+
+        await controller.stop()
+    }
 }

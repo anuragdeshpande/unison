@@ -98,11 +98,19 @@ public struct MacSharedFolder: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// How incoming phone notifications are presented on Archipelago surfaces (Notch / Pill / Dynamic Island).
+public enum NotificationPreviewMode: String, Codable, Equatable, CaseIterable, Sendable {
+    case minimal
+    case partial
+    case full
+}
+
 /// Per-device feature and routing policy owned independently by each `DeviceEntity`.
 public struct DevicePolicy: Codable, Equatable, Sendable {
     public var receiveFolderPath: String?
     public var askEachTime: Bool
     public var notificationsEnabled: Bool
+    public var notificationPreviewMode: NotificationPreviewMode
     public var clipboardSendEnabled: Bool
     public var clipboardReceiveEnabled: Bool
     public var clipboardHistoryCapacity: Int
@@ -119,6 +127,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         receiveFolderPath: String? = nil,
         askEachTime: Bool = false,
         notificationsEnabled: Bool = true,
+        notificationPreviewMode: NotificationPreviewMode = .partial,
         clipboardSendEnabled: Bool = true,
         clipboardReceiveEnabled: Bool = true,
         clipboardHistoryCapacity: Int = ClipboardHistory.defaultCapacity,
@@ -134,6 +143,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         self.receiveFolderPath = receiveFolderPath
         self.askEachTime = askEachTime
         self.notificationsEnabled = notificationsEnabled
+        self.notificationPreviewMode = notificationPreviewMode
         self.clipboardSendEnabled = clipboardSendEnabled
         self.clipboardReceiveEnabled = clipboardReceiveEnabled
         self.clipboardHistoryCapacity = clipboardHistoryCapacity
@@ -152,6 +162,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         receiveFolderPath = try c.decodeIfPresent(String.self, forKey: .receiveFolderPath)
         askEachTime = try c.decodeIfPresent(Bool.self, forKey: .askEachTime) ?? false
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true
+        notificationPreviewMode = try c.decodeIfPresent(NotificationPreviewMode.self, forKey: .notificationPreviewMode) ?? .partial
         clipboardSendEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardSendEnabled) ?? true
         clipboardReceiveEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardReceiveEnabled) ?? true
         clipboardHistoryCapacity = try c.decodeIfPresent(Int.self, forKey: .clipboardHistoryCapacity) ?? ClipboardHistory.defaultCapacity

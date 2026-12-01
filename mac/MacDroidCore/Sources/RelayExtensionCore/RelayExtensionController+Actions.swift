@@ -224,6 +224,11 @@ extension RelayExtensionController {
                 if let b = boolValue(value) { policy.askEachTime = b }
             case "relay.notifications.enabled":
                 if let b = boolValue(value) { policy.notificationsEnabled = b }
+            case "relay.notifications.preview_mode":
+                if let raw = stringValue(value)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                   let mode = NotificationPreviewMode(rawValue: raw) {
+                    policy.notificationPreviewMode = mode
+                }
             case "relay.clipboard.send":
                 if let b = boolValue(value) { policy.clipboardSendEnabled = b }
             case "relay.clipboard.receive":
