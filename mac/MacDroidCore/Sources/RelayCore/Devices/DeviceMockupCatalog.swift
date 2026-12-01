@@ -106,15 +106,43 @@ public enum DeviceMockupCatalog {
 
     private static func matchSlug(model: String, platform: DevicePlatform) -> Mapping {
         let lower = model.lowercased()
-        if platform == .ios || lower.contains("iphone") {
-            if lower.contains("16") || lower.contains("15") || lower.contains("14") || lower.contains("pro") || lower.contains("xs") {
-                return Mapping(slug: "iphone-xs", relativePath: "iPhoneXS/portrait_spacegrey.png", fallbackTitle: "iPhone")
+        if platform == .ios || lower.contains("iphone") || lower.contains("ipad") {
+            if lower.contains("ipad") {
+                if lower.contains("pro") {
+                    return Mapping(slug: "ipad-pro", relativePath: "iPadPro/portrait_black.png", fallbackTitle: "iPad Pro")
+                }
+                return Mapping(slug: "ipad-air", relativePath: "iPadAir2/portrait_black.png", fallbackTitle: "iPad")
+            }
+            if lower.contains("se") {
+                return Mapping(slug: "iphone-se", relativePath: "iPhoneSE/portrait_black.png", fallbackTitle: "iPhone SE")
+            }
+            if lower.contains("max") || lower.contains("plus") {
+                return Mapping(slug: "iphone-xs-max", relativePath: "iPhoneXSMax/portrait_spacegrey.png", fallbackTitle: "iPhone Max")
+            }
+            if lower.contains("pro") || lower.contains("xs") {
+                return Mapping(slug: "iphone-xs", relativePath: "iPhoneXS/portrait_spacegrey.png", fallbackTitle: "iPhone Pro")
             }
             return Mapping(slug: "iphone-x", relativePath: "iPhoneX/portrait_black.png", fallbackTitle: "iPhone")
         }
-        if lower.contains("galaxy") || lower.contains("sm-") || lower.contains("samsung") || lower.contains("s24") || lower.contains("s23") || lower.contains("s25") {
+        if lower.contains("duo") || lower.contains("fold") || lower.contains("surface") {
+            return Mapping(slug: "surface-duo", relativePath: "Surface/portrait_black.png", fallbackTitle: "Surface Duo")
+        }
+        if lower.contains("tab") || lower.contains("tablet") {
+            return Mapping(slug: "galaxy-tab", relativePath: "galaxyTab4/portrait_black.png", fallbackTitle: "Android Tablet")
+        }
+        if lower.contains("galaxy") || lower.contains("sm-") || lower.contains("samsung") {
             return Mapping(slug: "galaxy-s5", relativePath: "galaxyS5/portrait_black.png", fallbackTitle: "Samsung Galaxy")
         }
+        if lower.contains("htc") {
+            return Mapping(slug: "htc-one-m8", relativePath: "HtcOneM8/portrait_black.png", fallbackTitle: "HTC One")
+        }
+        if lower.contains("huawei") {
+            return Mapping(slug: "huawei-p8", relativePath: "HuaweiP8/portrait_gold.png", fallbackTitle: "Huawei")
+        }
+        if lower.contains("lumia") {
+            return Mapping(slug: "lumia-930", relativePath: "Lumia930/portrait_black.png", fallbackTitle: "Lumia")
+        }
+        // Pixel or unrecognized Android device defaults to the latest Pixel mockup
         return Mapping(slug: "pixel-black", relativePath: "Pixel/portrait_black.png", fallbackTitle: "Pixel")
     }
 }

@@ -90,7 +90,7 @@ class SetupViewModel(application: Application, private val saved: SavedStateHand
         refresh()
     }
 
-    /** "Unison control": answered either way; Agree also opens Android's Accessibility settings (the screen does that). */
+    /** "Archipelago control": answered either way; Agree also opens Android's Accessibility settings (the screen does that). */
     fun completeControl() {
         graph.uiPrefs.controlStepDone = true
         refresh()

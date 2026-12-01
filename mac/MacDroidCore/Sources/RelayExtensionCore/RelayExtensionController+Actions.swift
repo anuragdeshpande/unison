@@ -14,7 +14,7 @@ extension RelayExtensionController {
             return
         }
 
-        statusNotice = nil
+        settingsStatusNotice = nil
 
         switch name {
         case "value_changed":
@@ -142,10 +142,10 @@ extension RelayExtensionController {
                     servicesDirectory: finderServicesDirectory,
                     stateDirectory: stateRoot
                 )
-                statusNotice = "Finder Send Quick Action installed."
+                settingsStatusNotice = "Finder Send Quick Action installed."
             } else {
                 try? RelayFinderQuickActionInstaller.uninstall(servicesDirectory: finderServicesDirectory)
-                statusNotice = "Finder Send Quick Action removed."
+                settingsStatusNotice = "Finder Send Quick Action removed."
             }
             return
         }
@@ -158,10 +158,10 @@ extension RelayExtensionController {
                     servicesDirectory: finderServicesDirectory,
                     stateDirectory: stateRoot
                 )
-                statusNotice = "Finder Capture Photo Quick Action installed."
+                settingsStatusNotice = "Finder Capture Photo Quick Action installed."
             } else {
                 try? RelayFinderCaptureQuickActionInstaller.uninstall(servicesDirectory: finderServicesDirectory)
-                statusNotice = "Finder Capture Photo Quick Action removed."
+                settingsStatusNotice = "Finder Capture Photo Quick Action removed."
             }
             return
         }
@@ -222,7 +222,7 @@ extension RelayExtensionController {
                 let text = status.formattedFingerprint.isEmpty ? status.fingerprint : status.formattedFingerprint
                 if !text.isEmpty {
                     copyToPasteboard(text)
-                    statusNotice = "Copied Mac fingerprint (\(text))."
+                    settingsStatusNotice = "Copied Mac fingerprint (\(text))."
                 }
             }
             return
@@ -232,7 +232,7 @@ extension RelayExtensionController {
             if let target {
                 _ = try? await engine.execute(.clearClipboardHistory(target: .device(target)))
             }
-            statusNotice = "Clipboard history cleared."
+            settingsStatusNotice = "Clipboard history cleared."
             return
         }
         if actionId.hasPrefix("relay.device.default.") {
@@ -244,7 +244,7 @@ extension RelayExtensionController {
         if actionId.hasPrefix("relay.device.ring.") {
             let deviceId = String(actionId.dropFirst("relay.device.ring.".count))
             _ = try? await engine.execute(.ring(target: .device(deviceId), start: true))
-            statusNotice = "Ringing device."
+            settingsStatusNotice = "Ringing device."
             return
         }
         if actionId.hasPrefix("relay.device.forget.") {
@@ -268,7 +268,7 @@ extension RelayExtensionController {
             let pkg = (values["package"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !pkg.isEmpty, let target = try await resolvedTarget() else { return }
             _ = try? await engine.execute(.muteNotificationApp(deviceId: target, packageName: pkg, muted: true))
-            statusNotice = "Muted notifications from \(pkg)."
+            settingsStatusNotice = "Muted notifications from \(pkg)."
         }
     }
 

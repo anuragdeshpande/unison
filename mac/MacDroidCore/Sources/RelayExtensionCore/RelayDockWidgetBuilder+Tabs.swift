@@ -299,35 +299,7 @@ extension RelayDockWidgetBuilder {
     }
 
     private static func buildPhotosTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {
-        var nodes: [[String: Any]] = [[
-            "type": "button_group",
-            "id": "relay_dock_photos_btns",
-            "buttons": [
-                [
-                    "id": "relay_dock_photos_open",
-                    "title": "Gallery",
-                    "icon": "photo.on.rectangle.angled",
-                    "action_id": "relay.dock.photos.\(device.id)",
-                    "style": "secondary",
-                ],
-                [
-                    "id": "relay_dock_photos_refresh",
-                    "title": "Refresh",
-                    "icon": "arrow.clockwise",
-                    "action_id": "relay.dock.photos.refresh.\(device.id)",
-                    "style": "secondary",
-                ],
-                [
-                    "id": "relay_dock_photos_capture",
-                    "title": "Snap",
-                    "icon": "camera",
-                    "action_id": "relay.dock.capture.\(device.id)",
-                    "style": "secondary",
-                ],
-            ],
-            "spacing": 8.0,
-            "alignment": "leading",
-        ]]
+        var nodes: [[String: Any]] = []
 
         if !snapshot.photoTiles.isEmpty {
             nodes.append([
@@ -356,6 +328,14 @@ extension RelayDockWidgetBuilder {
                 "style": "caption",
                 "bold": false,
             ])
+        } else if snapshot.photosAccessDenied {
+            nodes.append([
+                "type": "callout",
+                "id": "relay_dock_photos_denied",
+                "message": "Allow Photos permission in Archipelago on \(device.displayName) to browse photos here.",
+                "icon": "lock.shield",
+                "tone": "warning",
+            ])
         } else if snapshot.photosLoading {
             nodes.append([
                 "type": "progress",
@@ -365,10 +345,10 @@ extension RelayDockWidgetBuilder {
             ])
         } else {
             let subtitle = snapshot.photosCount > 0
-                ? "\(snapshot.photosCount) photos indexed — loading previews…"
+                ? "\(snapshot.photosCount) photos indexed — loading thumbnails…"
                 : (device.connected
-                    ? "No photos loaded yet. Tap Refresh or grant Photos access on \(device.displayName)."
-                    : "Connect \(device.displayName) to browse and drag photos.")
+                    ? "No photos loaded yet. Tap Refresh to sync photos from \(device.displayName)."
+                    : "Connect \(device.displayName) to load and drag photos.")
             nodes.append([
                 "type": "callout",
                 "id": "relay_dock_photos_info",
@@ -377,6 +357,29 @@ extension RelayDockWidgetBuilder {
                 "tone": "neutral",
             ])
         }
+
+        nodes.append([
+            "type": "button_group",
+            "id": "relay_dock_photos_btns",
+            "buttons": [
+                [
+                    "id": "relay_dock_photos_refresh",
+                    "title": "Refresh",
+                    "icon": "arrow.clockwise",
+                    "action_id": "relay.dock.photos.refresh.\(device.id)",
+                    "style": "secondary",
+                ],
+                [
+                    "id": "relay_dock_photos_capture",
+                    "title": "Snap",
+                    "icon": "camera",
+                    "action_id": "relay.dock.capture.\(device.id)",
+                    "style": "secondary",
+                ],
+            ],
+            "spacing": 8.0,
+            "alignment": "leading",
+        ])
         return nodes
     }
 }

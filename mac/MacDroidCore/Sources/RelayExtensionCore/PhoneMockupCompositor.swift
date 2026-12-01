@@ -204,8 +204,9 @@ public enum PhoneMockupCompositor {
     }
 
     private static func drawScreenCameraPill(in cg: CGContext, screenRect: CGRect, slug: String) {
+        if slug.hasPrefix("ipad") || slug.hasPrefix("galaxy-tab") { return }
         cg.saveGState()
-        if slug.hasPrefix("iphone") {
+        if slug == "iphone-xs" || slug == "iphone-xs-max" || slug == "iphone-x" {
             let pillWidth = screenRect.width * 0.36
             let pillHeight: CGFloat = 7
             let pillRect = CGRect(
@@ -234,7 +235,7 @@ public enum PhoneMockupCompositor {
 
     private static func screenAperture(for slug: String, in bezelRect: CGRect) -> (CGRect, CGFloat) {
         switch slug {
-        case "iphone-xs", "iphone-x":
+        case "iphone-xs", "iphone-xs-max", "iphone-x":
             let rect = CGRect(
                 x: bezelRect.minX + bezelRect.width * 0.065,
                 y: bezelRect.minY + bezelRect.height * 0.042,
@@ -242,7 +243,23 @@ public enum PhoneMockupCompositor {
                 height: bezelRect.height * 0.916
             )
             return (rect, 18)
-        case "galaxy-s5":
+        case "iphone-se":
+            let rect = CGRect(
+                x: bezelRect.minX + bezelRect.width * 0.08,
+                y: bezelRect.minY + bezelRect.height * 0.13,
+                width: bezelRect.width * 0.84,
+                height: bezelRect.height * 0.74
+            )
+            return (rect, 4)
+        case "ipad-pro", "ipad-air", "galaxy-tab", "surface-duo":
+            let rect = CGRect(
+                x: bezelRect.minX + bezelRect.width * 0.075,
+                y: bezelRect.minY + bezelRect.height * 0.095,
+                width: bezelRect.width * 0.85,
+                height: bezelRect.height * 0.81
+            )
+            return (rect, 6)
+        case "galaxy-s5", "htc-one-m8", "huawei-p8", "lumia-930":
             let rect = CGRect(
                 x: bezelRect.minX + bezelRect.width * 0.075,
                 y: bezelRect.minY + bezelRect.height * 0.105,

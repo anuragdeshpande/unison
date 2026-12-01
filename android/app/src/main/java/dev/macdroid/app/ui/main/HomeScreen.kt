@@ -59,7 +59,7 @@ fun HomeScreen(onPairAgain: () -> Unit, viewModel: HomeViewModel = viewModel(), 
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Unison", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp))
+        Text("Archipelago", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp))
         // Step 1 of the tour points here on a paired phone that isn't connected yet.
         StatusCard(ui.status, modifier = Modifier.tourTarget(TourTarget.StatusCard)) { action ->
             when (action) {
@@ -110,7 +110,7 @@ fun HomeScreen(onPairAgain: () -> Unit, viewModel: HomeViewModel = viewModel(), 
         AlertDialog(
             onDismissRequest = { confirmPairAgain = false },
             title = { Text("Pair again?") },
-            text = { Text("This phone will forget ${ui.macName ?: "your Mac"}. Then, on your Mac, open Unison → Phone and choose Pair a Phone (or Pair a Different Phone), and scan the new code.") },
+            text = { Text("This phone will forget ${ui.macName ?: "your Mac"}. Then, on your Mac, open Archipelago → Phone and choose Pair a Phone (or Pair a Different Phone), and scan the new code.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmPairAgain = false

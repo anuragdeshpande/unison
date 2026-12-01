@@ -30,7 +30,7 @@ class DisclosureRulesTest {
         assertFalse(Disclosures.canAgree(Gated.Accessibility, checked = false))
         assertTrue(Disclosures.canAgree(Gated.Accessibility, checked = true))
         assertTrue(Disclosures.canAgree(Gated.Notifications, checked = false))
-        assertEquals("I understand and allow Unison control", Disclosures.of(Gated.Accessibility).checkbox)
+        assertEquals("I understand and allow Archipelago control", Disclosures.of(Gated.Accessibility).checkbox)
     }
 
     @Test fun accessibilityDisclosureIsExactlyTrue() {

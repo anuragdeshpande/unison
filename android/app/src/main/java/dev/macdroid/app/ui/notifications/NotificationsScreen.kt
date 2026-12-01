@@ -56,7 +56,7 @@ fun NotificationsScreen(viewModel: NotificationsViewModel = viewModel()) {
     val context = LocalContext.current
     val tour = LocalTour.current
     val openAccess = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-    // Unison's own status notification needs "post notifications" too (it used to be asked in setup).
+    // Archipelago's own status notification needs "post notifications" too (it used to be asked in setup).
     val postNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { openAccess() }
     val askAccess = rememberDisclosed(Gated.Notifications, onNotNow = { tour?.declined(TourTarget.NotificationsAgree) }) {
         tour?.done(TourTarget.NotificationsAgree)

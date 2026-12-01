@@ -141,7 +141,7 @@ class UiPrefs(context: Context) {
         get() = prefs.getBoolean("photosStepDone", false)
         set(value) { prefs.edit().putBoolean("photosStepDone", value).apply() }
 
-    /** The first-run Unison control step (its Accessibility disclosure) was answered, Agree or Not now. */
+    /** The first-run Archipelago control step (its Accessibility disclosure) was answered, Agree or Not now. */
     var controlStepDone: Boolean
         get() = prefs.getBoolean("controlStepDone", false)
         set(value) { prefs.edit().putBoolean("controlStepDone", value).apply() }

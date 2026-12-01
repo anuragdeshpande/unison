@@ -89,8 +89,8 @@ fun CoachMarkHost(tour: TourController, content: @Composable () -> Unit) {
         AlertDialog(
             onDismissRequest = { tour.showFinish = false },
             title = { Text("You're all set") },
-            text = { Text("Unison runs quietly in the background. Your Mac shows a phone icon in its menu bar.") },
-            confirmButton = { TextButton(onClick = { tour.showFinish = false }) { Text("Start using Unison") } },
+            text = { Text("Archipelago runs quietly in the background. Your Mac shows a phone icon in its menu bar.") },
+            confirmButton = { TextButton(onClick = { tour.showFinish = false }) { Text("Start using Archipelago") } },
         )
     }
 }

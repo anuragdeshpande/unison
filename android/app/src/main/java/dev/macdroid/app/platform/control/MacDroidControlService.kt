@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * "Unison control" (spec §3.5): plays the Mac's input as gestures, global actions and text edits while the phone is mirrored.
+ * "Archipelago control" (spec §3.5): plays the Mac's input as gestures, global actions and text edits while the phone is mirrored.
  * It reads only the text field it types into. Auto-Start (pressing Android's capture consent) was removed in Plan 14.
  */
 class MacDroidControlService : AccessibilityService() {

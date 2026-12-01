@@ -159,6 +159,13 @@ public actor PhotosClient {
         }
     }
 
+    public func forceReload() async {
+        guard state.supported else { return }
+        cursor = nil
+        await requestAlbums()
+        await requestPage(cursor: nil, mode: .replace)
+    }
+
     /// Asks for thumbnails not cached and not already asked for in the last 20 s, at most 60 per message.
     public func requestThumbnails(_ ids: [String]) async {
         guard state.supported else { return }

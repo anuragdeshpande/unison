@@ -25,8 +25,17 @@ public enum RelayCLIOperation: Equatable, Sendable {
 /// Pure, testable CLI parser covering 100% of Relay parity commands with `--device`, `--all`, `--json`, and `--state-dir`.
 public enum RelayCLIParser {
     public static func defaultStateDirectory() -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Library/Application Support/Archipelago/Relay", directoryHint: .isDirectory)
+        let appSupport = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Library/Application Support/Archipelago", directoryHint: .isDirectory)
+        let extensionDir = appSupport.appending(path: "Extensions/com.archipelago.relay", directoryHint: .isDirectory)
+        if FileManager.default.fileExists(atPath: extensionDir.appending(path: "control.json").path) {
+            return extensionDir
+        }
+        let legacyDir = appSupport.appending(path: "Relay", directoryHint: .isDirectory)
+        if FileManager.default.fileExists(atPath: legacyDir.appending(path: "control.json").path) {
+            return legacyDir
+        }
+        return extensionDir
     }
 
     public static let helpText = """

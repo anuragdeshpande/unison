@@ -92,8 +92,8 @@ class TourFlow(saved: TourPrefs.State) {
         val step = current ?: return null
         return when {
             step.group != 0 -> TourDisplay(step.target, step.tip)
-            !onConnectScreen -> TourDisplay(TourTarget.StatusCard, "Open Unison on your Mac and keep it on the same Wi-Fi. This phone connects by itself.")
-            retry -> TourDisplay(TourTarget.ScanQr, "Unison needs this to reach your Mac. Tap Scan the QR code to try again.")
+            !onConnectScreen -> TourDisplay(TourTarget.StatusCard, "Open Archipelago on your Mac and keep it on the same Wi-Fi. This phone connects by itself.")
+            retry -> TourDisplay(TourTarget.ScanQr, "Archipelago needs this to reach your Mac. Tap Scan the QR code to try again.")
             waitingForMac -> TourDisplay(TourTarget.AllowCamera, "Point the camera at the QR code on your Mac.")
             else -> TourDisplay(step.target, step.tip)
         }
@@ -111,21 +111,21 @@ class TourFlow(saved: TourPrefs.State) {
     fun state() = TourPrefs.State(index, finished)
 
     companion object {
-        private val GROUPS = listOf("Connect to your Mac", "Send a photo to your Mac", "Turn on notifications", "Send your clipboard", "Unison control (optional)")
+        private val GROUPS = listOf("Connect to your Mac", "Send a photo to your Mac", "Turn on notifications", "Send your clipboard", "Archipelago control (optional)")
         private fun step(group: Int, target: TourTarget, tip: String) = TourStep(group, target, GROUPS[group], tip, skippable = group > 0)
         val STEPS = listOf(
-            step(0, TourTarget.ScanQr, "Get Unison on your Mac first, then tap Scan the QR code."),
-            step(0, TourTarget.AllowLocalNetwork, "Android asks before Unison can reach your Mac on Wi-Fi. Tap Allow."),
+            step(0, TourTarget.ScanQr, "Get Archipelago on your Mac first, then tap Scan the QR code."),
+            step(0, TourTarget.AllowLocalNetwork, "Android asks before Archipelago can reach your Mac on Wi-Fi. Tap Allow."),
             step(0, TourTarget.AllowCamera, "The camera is only used to read the QR code. Tap While using the app."),
             step(1, TourTarget.Send, "You're connected! Now tap Send."),
             step(1, TourTarget.SendPhotos, "Pick Photos, then choose any photo."),
             step(2, TourTarget.NotificationsTab, "Open the Notifications tab."),
             step(2, TourTarget.TurnOnNotifications, "Tap Turn on notification access."),
-            step(2, TourTarget.NotificationsAgree, "Read what Unison does with them, then tap Agree."),
+            step(2, TourTarget.NotificationsAgree, "Read what Archipelago does with them, then tap Agree."),
             step(3, TourTarget.ClipboardTab, "Open Clipboard."),
             step(3, TourTarget.SendClipboard, "Send this phone's clipboard. Then paste on your Mac with ⌘V."),
             step(4, TourTarget.SettingsTab, "Open Settings."),
-            step(4, TourTarget.ControlSwitch, "Turn on Unison control."),
+            step(4, TourTarget.ControlSwitch, "Turn on Archipelago control."),
             step(4, TourTarget.ControlAgree, "Tick the box, then tap Agree."),
         )
     }

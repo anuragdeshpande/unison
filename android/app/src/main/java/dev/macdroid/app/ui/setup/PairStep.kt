@@ -106,19 +106,19 @@ fun PairStep(viewModel: PairingViewModel, macName: String?) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Connect to your Mac", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp))
         if (!scanning && state == PairingViewModel.UiState.Idle) {
-            NumberedCard(1, "Install Unison on your Mac (free, macOS 14 or later). On the Mac, open:") {
+            NumberedCard(1, "Install Archipelago on your Mac (free, macOS 14 or later). On the Mac, open:") {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface).padding(start = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(MAC_APP_URL, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
-                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Unison for Mac", "https://$MAC_APP_URL"))
+                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Archipelago for Mac", "https://$MAC_APP_URL"))
                         Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
                     }) { Text("Copy") }
                 }
             }
-            NumberedCard(2, "Open Unison on the Mac. It shows a QR code.")
+            NumberedCard(2, "Open Archipelago on the Mac. It shows a QR code.")
             NumberedCard(3, "Scan it with this phone. You only do this once.")
             Button(onClick = scan, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp).tourTarget(TourTarget.ScanQr)) { Text("Scan the QR code") }
         } else Box(

@@ -70,7 +70,7 @@ extension RelayExtensionController {
         }
     }
 
-    func collectDockPhotoState(for entity: DeviceEntity) async -> (count: Int, loading: Bool, tiles: [RelayDockPhotoTile]) {
+    func collectDockPhotoState(for entity: DeviceEntity) async -> (count: Int, loading: Bool, accessDenied: Bool, tiles: [RelayDockPhotoTile]) {
         let state = await entity.photos.state
         var tiles: [RelayDockPhotoTile] = []
 
@@ -92,7 +92,37 @@ extension RelayExtensionController {
                 dragFilePath: dragPath
             ))
         }
-        return (state.items.count, state.loading, tiles)
+
+        if tiles.isEmpty {
+            let thumbsDir = await entity.stateDirectory.appending(path: "PhotoThumbs", directoryHint: .isDirectory)
+            if let files = try? FileManager.default.contentsOfDirectory(
+                at: thumbsDir,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                let sorted = files
+                    .filter { ["jpg", "jpeg", "png", "heic"].contains($0.pathExtension.lowercased()) }
+                    .sorted { lhs, rhs in
+                        let ld = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                        let rd = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                        return ld > rd
+                    }
+                for file in sorted.prefix(18) {
+                    let id = file.deletingPathExtension().lastPathComponent
+                    let thumbPath = file.path(percentEncoded: false)
+                    let dragPath = ensureNamedDragAlias(photoId: id, name: file.lastPathComponent, sourceURL: file) ?? thumbPath
+                    tiles.append(RelayDockPhotoTile(
+                        id: id,
+                        name: file.lastPathComponent,
+                        thumbnailPath: thumbPath,
+                        dragFilePath: dragPath
+                    ))
+                }
+            }
+        }
+
+        let accessDenied = (state.access == .some(.none))
+        return (max(state.items.count, tiles.count), state.loading, accessDenied, tiles)
     }
 
     func openDockPhotoPreview(deviceId: String, photoId: String) async {
@@ -100,13 +130,21 @@ extension RelayExtensionController {
         switch await entity.photos.fetchFile(photoId, toCache: true) {
         case .success(let url):
             openFileURL(url)
-            statusNotice = nil
+            dockStatusNotice = nil
         case .failure:
             if let thumbURL = await entity.photos.cachedThumbnailURL(for: photoId) {
                 openFileURL(thumbURL)
-                statusNotice = "Opened cached preview."
+                dockStatusNotice = "Opened cached preview."
             } else {
-                statusNotice = "Could not fetch photo from phone."
+                let fallback = await entity.stateDirectory
+                    .appending(path: "PhotoThumbs", directoryHint: .isDirectory)
+                    .appending(path: "\(photoId).jpg")
+                if FileManager.default.fileExists(atPath: fallback.path(percentEncoded: false)) {
+                    openFileURL(fallback)
+                    dockStatusNotice = "Opened cached preview."
+                } else {
+                    dockStatusNotice = "Could not fetch photo from phone."
+                }
             }
         }
     }

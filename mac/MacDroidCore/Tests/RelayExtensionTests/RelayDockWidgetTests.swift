@@ -138,11 +138,18 @@ final class RelayDockWidgetTests: XCTestCase {
         XCTAssertTrue(specJSON.contains("Nightcall"))
         XCTAssertTrue(specJSON.contains("centered_partial"))
 
-        // Trigger Mirror, Ring, Media, Clipboard & Dialer on phone-b
-        for action in ["relay.dock.mirror.phone-b", "relay.dock.ring.phone-b", "relay.dock.media.next.phone-b"] {
+        // Trigger Mirror, Ring, Media, Clipboard, Photos on phone-b — must NEVER leak into Settings statusNotice
+        for action in ["relay.dock.mirror.phone-b", "relay.dock.ring.phone-b", "relay.dock.media.next.phone-b", "relay.dock.photos.phone-b"] {
             let data = try JSONSerialization.data(withJSONObject: ["name": "button_clicked", "action_id": action])
             try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "button_clicked", payloadData: data))
         }
+        let settingsSnap = await controller.currentSnapshot()
+        XCTAssertNil(settingsSnap.statusNotice)
+        let latestDockFrames = try capture.popAll().filter { ($0["method"] as? String) == "set_dock_widget" }
+        let photosPayloadJSON = String(data: try JSONSerialization.data(withJSONObject: latestDockFrames.last?["payload"] ?? [:]), encoding: .utf8) ?? ""
+        XCTAssertFalse(photosPayloadJSON.contains("Photos opened."))
+        XCTAssertFalse(photosPayloadJSON.contains("\"Gallery\""))
+
         let clipForm = try JSONSerialization.data(withJSONObject: [
             "name": "form_submitted", "form_id": "relay.dock.clipboard.phone-b", "action_id": "relay.dock.clipboard.phone-b", "values": ["text": "hello phone-b"],
         ])
@@ -208,14 +215,16 @@ final class RelayDockWidgetTests: XCTestCase {
     }
 
     func testAtRestPhoneMockupWallpaperCompositePhotosGridAndPixelsignCredit() throws {
-        // 1. DeviceMockupCatalog points to real pixelsign device-mockups paths
+        // 1. DeviceMockupCatalog points to real pixelsign device-mockups paths & platform fallbacks
         let cacheDir = try makeTempDir()
-        let pixelSpec = DeviceMockupCatalog.resolve(model: "Pixel 11 Pro XL", platform: .android, cacheDirectory: cacheDir)
-        XCTAssertTrue(pixelSpec.remoteURL.hasSuffix("/device-mockups/Pixel/portrait_black.png"), pixelSpec.remoteURL)
-        let iphoneSpec = DeviceMockupCatalog.resolve(model: "iPhone 16 Pro", platform: .ios, cacheDirectory: cacheDir)
-        XCTAssertTrue(iphoneSpec.remoteURL.hasSuffix("/device-mockups/iPhoneXS/portrait_spacegrey.png"), iphoneSpec.remoteURL)
-        let galaxySpec = DeviceMockupCatalog.resolve(model: "Samsung Galaxy S25", platform: .android, cacheDirectory: cacheDir)
-        XCTAssertTrue(galaxySpec.remoteURL.hasSuffix("/device-mockups/galaxyS5/portrait_black.png"), galaxySpec.remoteURL)
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Pixel 11 Pro XL", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/Pixel/portrait_black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Nothing Phone (3)", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/Pixel/portrait_black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Surface Duo 2", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/Surface/portrait_black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 16 Pro Max", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/iPhoneXSMax/portrait_spacegrey.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 16 Pro", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/iPhoneXS/portrait_spacegrey.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 16", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/iPhoneX/portrait_black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone SE", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/iPhoneSE/portrait_black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Samsung Galaxy S25", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/galaxyS5/portrait_black.png"))
 
         // 2. PhoneMockupCompositor renders a valid PNG with live wallpaper/gradient inside the mockup frame
         let wpURL = cacheDir.appending(path: "wallpaper.png")

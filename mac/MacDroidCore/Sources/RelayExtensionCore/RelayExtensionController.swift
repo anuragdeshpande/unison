@@ -28,7 +28,8 @@ public actor RelayExtensionController {
     var activeCallActivityIdsByDevice: [String: Set<String>] = [:]
     var lowBatteryAlertedDevices: Set<String> = []
     var permissionWarning: String?
-    var statusNotice: String?
+    var settingsStatusNotice: String?
+    var dockStatusNotice: String?
     var activeDockTab: RelayDockTab = .phone
     var photoObserverTasks: [String: Task<Void, Never>] = [:]
     var photoPrefetchedIds: Set<String> = []
@@ -141,7 +142,7 @@ public actor RelayExtensionController {
             finderQuickActionInstalled: RelayFinderQuickActionInstaller.isInstalled(in: finderServicesDirectory),
             finderCaptureQuickActionInstalled: RelayFinderCaptureQuickActionInstaller.isInstalled(in: finderServicesDirectory),
             permissionWarning: permissionWarning,
-            statusNotice: statusNotice
+            statusNotice: settingsStatusNotice
         )
     }
 

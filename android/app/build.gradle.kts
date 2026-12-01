@@ -16,7 +16,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.macdroid.app"
+        applicationId = "com.archipelago.app"
         minSdk = 29
         targetSdk = 37
         versionCode = 8

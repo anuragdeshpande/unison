@@ -99,7 +99,7 @@ class TourFlowTest {
     @Test fun pairedButOffTheConnectScreenPointsAtTheStatusCard() {
         val d = fresh().display(onConnectScreen = false)!!
         assertEquals(TourTarget.StatusCard, d.target)
-        assertEquals("Open Unison on your Mac and keep it on the same Wi-Fi. This phone connects by itself.", d.tip)
+        assertEquals("Open Archipelago on your Mac and keep it on the same Wi-Fi. This phone connects by itself.", d.tip)
     }
 
     @Test fun onTheConnectScreenItPointsAtScan() {
@@ -110,7 +110,7 @@ class TourFlowTest {
         val t = fresh().apply { done(TourTarget.ScanQr); denied(TourTarget.AllowLocalNetwork) }
         val d = t.display(onConnectScreen = true)!!
         assertEquals(TourTarget.ScanQr, d.target)
-        assertEquals("Unison needs this to reach your Mac. Tap Scan the QR code to try again.", d.tip)
+        assertEquals("Archipelago needs this to reach your Mac. Tap Scan the QR code to try again.", d.tip)
     }
 
     @Test fun laterStepsShowTheirOwnTarget() {
@@ -141,7 +141,7 @@ class TourFlowTest {
 
     @Test fun copyMatchesTheSpec() {
         assertEquals(
-            listOf("Connect to your Mac", "Send a photo to your Mac", "Turn on notifications", "Send your clipboard", "Unison control (optional)"),
+            listOf("Connect to your Mac", "Send a photo to your Mac", "Turn on notifications", "Send your clipboard", "Archipelago control (optional)"),
             fresh().groups,
         )
     }

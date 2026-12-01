@@ -97,7 +97,7 @@ fun SettingsScreen(
     val askPhotos = rememberDisclosed(Gated.Photos) { photosAccess.launch(PhotosAccessText.permissions(Build.VERSION.SDK_INT)) }
     val tour = LocalTour.current
     val askControl = rememberDisclosed(Gated.Accessibility, onNotNow = { tour?.declined(TourTarget.ControlAgree) }) { tour?.done(TourTarget.ControlAgree); context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-    // Unison control is already on: the tour's last step has nothing to do.
+    // Archipelago control is already on: the tour's last step has nothing to do.
     LaunchedEffect(ui.controlOn) { if (ui.controlOn) tour?.skipGroup(4) }
     val askMicrophone = rememberDisclosed(Gated.Microphone) { context.openAppSettings() }
     val askCalls = rememberDisclosed(Gated.Calls) { callsPermission.launch(android.Manifest.permission.CALL_PHONE) }
@@ -170,7 +170,7 @@ fun SettingsScreen(
         item { SectionHeader("Remote control") }
         item {
             ListItem(
-                headlineContent = { Text("Unison control") },
+                headlineContent = { Text("Archipelago control") },
                 supportingContent = { Text(if (ui.controlOn) "On" else "Off: tap to turn on in Accessibility") },
                 leadingContent = { Icon(Icons.Rounded.TouchApp, contentDescription = null) },
                 modifier = Modifier.tourTarget(TourTarget.ControlSwitch).clickable { if (ui.controlOn) context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) else { tour?.done(TourTarget.ControlSwitch); askControl() } },
@@ -285,7 +285,7 @@ fun SettingsScreen(
         item {
             ListItem(
                 headlineContent = { Text("Show the tour again") },
-                supportingContent = { Text("A quick hands-on walk through Unison") },
+                supportingContent = { Text("A quick hands-on walk through Archipelago") },
                 leadingContent = { Icon(Icons.Rounded.Lightbulb, contentDescription = null) },
                 modifier = Modifier.clickable { tour?.restart(); onShowTour() },
             )
@@ -299,7 +299,7 @@ fun SettingsScreen(
         }
         item {
             ListItem(
-                headlineContent = { Text("Unison website") },
+                headlineContent = { Text("Archipelago website") },
                 supportingContent = { Text("venu005.github.io/unison") },
                 leadingContent = { Icon(Icons.Rounded.Public, contentDescription = null) },
                 trailingContent = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
@@ -334,7 +334,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmForget = false },
             title = { Text("Forget ${mac?.name ?: "this Mac"}?") },
-            text = { Text("Unison will disconnect, and you'll need to pair again to reconnect.") },
+            text = { Text("Archipelago will disconnect, and you'll need to pair again to reconnect.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmForget = false

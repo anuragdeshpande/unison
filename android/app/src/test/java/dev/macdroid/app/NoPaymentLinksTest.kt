@@ -19,7 +19,7 @@ class NoPaymentLinksTest {
     }
 
     @Test fun catchesMoneyWordingInVisibleText() {
-        assertEquals(listOf("\"Support Unison\""), paymentHits("""Text("Support Unison")"""))
+        assertEquals(listOf("\"Support Archipelago\""), paymentHits("""Text("Support Archipelago")"""))
         assertEquals(1, paymentHits("""Text("Leave a tip")""").size)
         assertEquals(1, paymentHits("""Text("Our sponsors")""").size)
         assertEquals(1, paymentHits("""<string name="x">Donate</string>""").size)

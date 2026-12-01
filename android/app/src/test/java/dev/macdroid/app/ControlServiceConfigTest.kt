@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Unison control as Google Play sees it (Plan 14): not an accessibility tool, watching no app, and with no code left that
+ * Archipelago control as Google Play sees it (Plan 14): not an accessibility tool, watching no app, and with no code left that
  * presses Android's screen-share consent ("auto-Start", removed). Gradle runs JVM unit tests from the module directory.
  */
 class ControlServiceConfigTest {

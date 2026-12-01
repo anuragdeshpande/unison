@@ -33,6 +33,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
     public let callsState: CallsState?
     public let photosCount: Int
     public let photosLoading: Bool
+    public let photosAccessDenied: Bool
     public let photoTiles: [RelayDockPhotoTile]
     public let extensionsState: DeviceExtensionsSnapshot?
     public let statusMessage: String?
@@ -52,6 +53,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         callsState: CallsState? = nil,
         photosCount: Int = 0,
         photosLoading: Bool = false,
+        photosAccessDenied: Bool = false,
         photoTiles: [RelayDockPhotoTile] = [],
         extensionsState: DeviceExtensionsSnapshot? = nil,
         statusMessage: String? = nil
@@ -70,6 +72,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         self.callsState = callsState
         self.photosCount = photosCount
         self.photosLoading = photosLoading
+        self.photosAccessDenied = photosAccessDenied
         self.photoTiles = photoTiles
         self.extensionsState = extensionsState
         self.statusMessage = statusMessage

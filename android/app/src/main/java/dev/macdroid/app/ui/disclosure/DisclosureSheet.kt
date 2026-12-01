@@ -36,7 +36,7 @@ fun DisclosureSheet(gated: Gated, onAgree: () -> Unit, onNotNow: () -> Unit) {
     }
 }
 
-/** The disclosure itself, for a sheet or a full screen (the first-run Unison control step). */
+/** The disclosure itself, for a sheet or a full screen (the first-run Archipelago control step). */
 @Composable
 fun DisclosureContent(gated: Gated, onAgree: () -> Unit, onNotNow: () -> Unit, modifier: Modifier = Modifier) {
     val d = Disclosures.of(gated)

@@ -1,20 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- MacDroid droid peeking over the Mac lid. Artwork is the 100x100 frame from design/icon,
-     scaled to 72% and centred so the droid sits inside the 66dp adaptive-icon safe zone.
-     The lid runs past the bottom edge so every launcher mask crops it cleanly. -->
+<!-- Archipelago adaptive launcher foreground: obsidian dual Dynamic Island pills with cyan-to-emerald rim. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <group android:scaleX="0.72" android:scaleY="0.72" android:translateX="18" android:translateY="18">
-        <path android:pathData="M50,27 V20" android:strokeColor="#4CB873" android:strokeWidth="2.6" android:strokeLineCap="round" />
-        <path android:fillColor="#4CB873" android:pathData="M47,18 A3,3 0 1,0 53,18 A3,3 0 1,0 47,18 Z" />
-        <path android:fillColor="#4CB873" android:pathData="M26,55 A24,24 0 0,1 74,55 Z" />
-        <path android:fillColor="#1F2933" android:pathData="M38.6,45 A3.4,3.4 0 1,0 45.4,45 A3.4,3.4 0 1,0 38.6,45 Z" />
-        <path android:fillColor="#1F2933" android:pathData="M54.6,45 A3.4,3.4 0 1,0 61.4,45 A3.4,3.4 0 1,0 54.6,45 Z" />
-        <path android:fillColor="#E7E9EC" android:pathData="M16,60 A5,5 0 0,1 21,55 H79 A5,5 0 0,1 84,60 V130 H16 Z" />
-        <path android:fillColor="#4CB873" android:pathData="M32.5,52 H34.5 A3.5,3.5 0 0,1 34.5,59 H32.5 A3.5,3.5 0 0,1 32.5,52 Z" />
-        <path android:fillColor="#4CB873" android:pathData="M65.5,52 H67.5 A3.5,3.5 0 0,1 67.5,59 H65.5 A3.5,3.5 0 0,1 65.5,52 Z" />
-    </group>
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <!-- Subtle ambient glow halo -->
+    <path
+        android:pathData="M212,512 a300,130 0 1,0 600,0 a300,130 0 1,0 -600,0 Z"
+        android:fillColor="#2200D2FF" />
+
+    <!-- Primary Elongated Island Pill (fill + translucent cyan/emerald wash + crisp gradient rim) -->
+    <path
+        android:pathData="M292,448 H552 A64,64 0 0,1 552,576 H292 A64,64 0 0,1 292,448 Z"
+        android:fillColor="#14171C" />
+    <path
+        android:pathData="M292,448 H552 A64,64 0 0,1 552,576 H292 A64,64 0 0,1 292,448 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="228"
+                android:startY="448"
+                android:endX="616"
+                android:endY="576"
+                android:type="linear">
+                <item android:offset="0" android:color="#2E00D2FF" />
+                <item android:offset="1" android:color="#2E00F5A0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M292,448 H552 A64,64 0 0,1 552,576 H292 A64,64 0 0,1 292,448 Z"
+        android:strokeWidth="12">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="228"
+                android:startY="448"
+                android:endX="616"
+                android:endY="576"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF00D2FF" />
+                <item android:offset="1" android:color="#FF00F5A0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Detached Companion Pod Pill -->
+    <path
+        android:pathData="M712,448 H732 A64,64 0 0,1 732,576 H712 A64,64 0 0,1 712,448 Z"
+        android:fillColor="#14171C" />
+    <path
+        android:pathData="M712,448 H732 A64,64 0 0,1 732,576 H712 A64,64 0 0,1 712,448 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="648"
+                android:startY="448"
+                android:endX="796"
+                android:endY="576"
+                android:type="linear">
+                <item android:offset="0" android:color="#2E00D2FF" />
+                <item android:offset="1" android:color="#2E00F5A0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M712,448 H732 A64,64 0 0,1 732,576 H712 A64,64 0 0,1 712,448 Z"
+        android:strokeWidth="12">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="648"
+                android:startY="448"
+                android:endX="796"
+                android:endY="576"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF00D2FF" />
+                <item android:offset="1" android:color="#FF00F5A0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

@@ -21,6 +21,7 @@ extension RelayExtensionController {
         var callsState: CallsState?
         var photosCount = 0
         var photosLoading = false
+        var photosAccessDenied = false
         var photoTiles: [RelayDockPhotoTile] = []
         var extState: DeviceExtensionsSnapshot?
         var compositedMockupPath: String?
@@ -62,6 +63,7 @@ extension RelayExtensionController {
             let photosSnap = await collectDockPhotoState(for: entity)
             photosCount = photosSnap.count
             photosLoading = photosSnap.loading
+            photosAccessDenied = photosSnap.accessDenied
             photoTiles = photosSnap.tiles
         }
 
@@ -80,9 +82,10 @@ extension RelayExtensionController {
             callsState: callsState,
             photosCount: photosCount,
             photosLoading: photosLoading,
+            photosAccessDenied: photosAccessDenied,
             photoTiles: photoTiles,
             extensionsState: extState,
-            statusMessage: statusNotice
+            statusMessage: dockStatusNotice
         ))
         try writer.sendEvent(method: "set_dock_widget", payload: spec)
     }
@@ -110,7 +113,7 @@ extension RelayExtensionController {
         if actionId == "relay.dock.select_device" {
             if let id = (value as? String), !id.isEmpty {
                 settingsStore.update { $0.selectedDeviceId = id }
-                statusNotice = nil
+                dockStatusNotice = nil
                 try await publishDockWidget()
                 try await publishSettingsPane()
             }
@@ -119,11 +122,11 @@ extension RelayExtensionController {
         if actionId == "relay.dock.tab" {
             if let raw = (value as? String), let tab = RelayDockTab(rawValue: raw) {
                 activeDockTab = tab
-                statusNotice = nil
-                if tab == .photos {
-                    await triggerPhotosWarmupForActiveDevice()
-                }
+                dockStatusNotice = nil
                 try await publishDockWidget()
+                if tab == .photos {
+                    Task { await self.triggerPhotosWarmupForActiveDevice() }
+                }
             }
             return true
         }
@@ -139,7 +142,7 @@ extension RelayExtensionController {
             if mirrorState.isActive {
                 _ = try? await engine.execute(.stopMirror(deviceId: deviceId))
                 await auxiliaryLauncher.closeMirror(deviceId: deviceId)
-                statusNotice = "Screen mirroring stopped."
+                dockStatusNotice = "Screen mirroring stopped."
             } else {
                 let policy = await entity.record.policy
                 _ = try? await engine.execute(.startMirror(
@@ -149,7 +152,7 @@ extension RelayExtensionController {
                     audio: policy.mirrorAudio
                 ))
                 _ = await auxiliaryLauncher.open(.mirror(deviceId: deviceId, policy: policy))
-                statusNotice = "Mirroring started."
+                dockStatusNotice = "Mirroring started."
             }
             try await publishDockWidget()
             return true
@@ -160,7 +163,7 @@ extension RelayExtensionController {
             guard let entity = await engine.registry.entity(id: deviceId) else { return true }
             let isRinging = await entity.extras.state.ringing
             _ = try? await engine.execute(.ring(target: .device(deviceId), start: !isRinging))
-            statusNotice = isRinging ? "Ring stopped." : "Ringing phone."
+            dockStatusNotice = isRinging ? "Ring stopped." : "Ringing phone."
             try await publishDockWidget()
             return true
         }
@@ -169,7 +172,7 @@ extension RelayExtensionController {
             let deviceId = String(actionId.dropFirst("relay.dock.capture.".count))
             let downloads = NSHomeDirectory() + "/Downloads"
             _ = try? await engine.execute(.capturePhoto(target: .device(deviceId), destinationFolder: downloads, lens: .back))
-            statusNotice = "Requested photo capture on phone."
+            dockStatusNotice = "Requested photo capture on phone."
             try await publishDockWidget()
             return true
         }
@@ -180,7 +183,7 @@ extension RelayExtensionController {
             guard parts.count == 2 else { return true }
             let enable = (parts[0] == "on")
             _ = try? await engine.execute(.setSftpEnabled(target: .device(parts[1]), enable: enable))
-            statusNotice = enable ? "Requested phone SFTP start." : "Requested phone SFTP stop."
+            dockStatusNotice = enable ? "Requested phone SFTP start." : "Requested phone SFTP stop."
             try await publishDockWidget()
             return true
         }
@@ -188,7 +191,7 @@ extension RelayExtensionController {
         if actionId.hasPrefix("relay.dock.adb.") {
             let deviceId = String(actionId.dropFirst("relay.dock.adb.".count))
             _ = try? await engine.execute(.openAdbSetup(target: .device(deviceId)))
-            statusNotice = "Opened Wireless Debugging setup on phone."
+            dockStatusNotice = "Opened Wireless Debugging setup on phone."
             try await publishDockWidget()
             return true
         }
@@ -196,21 +199,26 @@ extension RelayExtensionController {
         if actionId.hasPrefix("relay.dock.send.") {
             let deviceId = String(actionId.dropFirst("relay.dock.send.".count))
             _ = await auxiliaryLauncher.open(.sendFilePicker(deviceId: deviceId))
-            statusNotice = "File picker opened."
+            dockStatusNotice = "File picker opened."
             try await publishDockWidget()
             return true
         }
 
         if actionId.hasPrefix("relay.dock.photos.refresh.") {
             let deviceId = String(actionId.dropFirst("relay.dock.photos.refresh.".count))
-            if let entity = await engine.registry.entity(id: deviceId) {
-                await ensurePhotoObservationStarted(for: entity)
-                await entity.photos.select(album: "all")
-                await entity.photos.refreshIfNeeded()
-                let items = await entity.photos.state.items
-                await entity.photos.requestThumbnails(Array(items.prefix(18).map(\.id)))
-            }
+            dockStatusNotice = nil
             try await publishDockWidget()
+            if let entity = await engine.registry.entity(id: deviceId) {
+                Task {
+                    await self.ensurePhotoObservationStarted(for: entity)
+                    await entity.photos.forceReload()
+                    let items = await entity.photos.state.items
+                    if !items.isEmpty {
+                        await entity.photos.requestThumbnails(Array(items.prefix(18).map(\.id)))
+                    }
+                    try? await self.publishDockWidget()
+                }
+            }
             return true
         }
 
@@ -225,17 +233,17 @@ extension RelayExtensionController {
         }
 
         if actionId.hasPrefix("relay.dock.photos.") {
-            let deviceId = String(actionId.dropFirst("relay.dock.photos.".count))
-            _ = await auxiliaryLauncher.open(.photos(deviceId: deviceId))
-            statusNotice = "Photos opened."
+            activeDockTab = .photos
+            dockStatusNotice = nil
             try await publishDockWidget()
+            Task { await self.triggerPhotosWarmupForActiveDevice() }
             return true
         }
 
         if actionId.hasPrefix("relay.dock.notif.clear.") {
             let deviceId = String(actionId.dropFirst("relay.dock.notif.clear.".count))
             _ = try? await engine.execute(.clearAllNotifications(target: .device(deviceId)))
-            statusNotice = "Cleared notifications."
+            dockStatusNotice = "Cleared notifications."
             try await publishDockWidget()
             return true
         }
@@ -255,7 +263,7 @@ extension RelayExtensionController {
             let parts = rest.split(separator: ".", maxSplits: 1).map(String.init)
             if parts.count == 2 {
                 _ = try? await engine.execute(.copyClipboardItem(deviceId: parts[0], itemId: parts[1]))
-                statusNotice = "Copied to Mac clipboard."
+                dockStatusNotice = "Copied to Mac clipboard."
                 try await publishDockWidget()
             }
             return true
@@ -279,7 +287,7 @@ extension RelayExtensionController {
             }
             if let kind {
                 _ = try? await engine.execute(.mediaCommand(target: .device(deviceId), command: kind, positionMs: nil))
-                statusNotice = "Media \(kind.rawValue) sent."
+                dockStatusNotice = "Media \(kind.rawValue) sent."
                 try await publishDockWidget()
             }
             return true
@@ -313,7 +321,7 @@ extension RelayExtensionController {
             let text = (values["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return true }
             _ = try? await engine.execute(.sendClipboardText(target: .device(deviceId), text: text))
-            statusNotice = "Sent to clipboard."
+            dockStatusNotice = "Sent to clipboard."
             try await publishDockWidget()
             return true
         }
@@ -323,7 +331,7 @@ extension RelayExtensionController {
             let number = (values["number"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !number.isEmpty else { return true }
             _ = try? await engine.execute(.dial(target: .device(deviceId), number: number))
-            statusNotice = "Dialing \(number)."
+            dockStatusNotice = "Dialing \(number)."
             try await publishDockWidget()
             return true
         }
