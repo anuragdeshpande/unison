@@ -88,6 +88,11 @@ extension RelayExtensionController {
             photosHasMore: photosHasMore,
             photoTiles: photoTiles,
             extensionsState: extState,
+            activeFilesSubTab: activeFilesSubTab,
+            sftpCurrentPath: sftpCurrentPath,
+            sftpEntries: sftpEntries,
+            sftpLoading: sftpLoading,
+            sftpError: sftpError,
             statusMessage: dockStatusNotice
         ))
         try writer.sendEvent(method: "set_dock_widget", payload: spec)
@@ -101,8 +106,13 @@ extension RelayExtensionController {
                 try? await self.publishSettingsPane()
                 try? await self.publishDockWidget()
             }
+        case .sftpStatusUpdated:
+            Task {
+                await self.refreshSftpDirectoryIfActive()
+                try? await self.publishDockWidget()
+            }
         case .ringStateChanged, .mediaStateChanged, .mirrorStateChanged,
-             .wallpaperUpdated, .sftpStatusUpdated, .webcamStateUpdated,
+             .wallpaperUpdated, .webcamStateUpdated,
              .adbStatusUpdated, .notificationShow, .notificationRemoved,
              .clipboardReceived, .callStateChanged:
             Task { try? await self.publishDockWidget() }
@@ -116,10 +126,14 @@ extension RelayExtensionController {
         if actionId == "relay.dock.select_device" {
             if let id = (value as? String), !id.isEmpty {
                 settingsStore.update { $0.selectedDeviceId = id }
-                dockPhotoVisibleLimit = 60
+                dockPhotoVisibleLimit = Self.initialPhotoBatchSize
+                sftpCurrentPath = "/"
+                sftpEntries = []
+                sftpError = nil
                 dockStatusNotice = nil
                 try await publishDockWidget()
                 try await publishSettingsPane()
+                await refreshSftpDirectoryIfActive()
             }
             return true
         }
@@ -130,6 +144,19 @@ extension RelayExtensionController {
                 try await publishDockWidget()
                 if tab == .photos {
                     Task { await self.triggerPhotosWarmupForActiveDevice() }
+                } else if tab == .files && activeFilesSubTab == .folders {
+                    Task { await self.refreshSftpDirectoryIfActive() }
+                }
+            }
+            return true
+        }
+        if actionId == "relay.dock.files.subtab" {
+            if let raw = (value as? String), let sub = RelayFilesSubTab(rawValue: raw) {
+                activeFilesSubTab = sub
+                dockStatusNotice = nil
+                try await publishDockWidget()
+                if sub == .folders {
+                    Task { await self.refreshSftpDirectoryIfActive() }
                 }
             }
             return true
@@ -183,12 +210,37 @@ extension RelayExtensionController {
 
         if actionId.hasPrefix("relay.dock.sftp.") {
             let rest = String(actionId.dropFirst("relay.dock.sftp.".count))
-            let parts = rest.split(separator: ".", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return true }
-            let enable = (parts[0] == "on")
-            _ = try? await engine.execute(.setSftpEnabled(target: .device(parts[1]), enable: enable))
-            dockStatusNotice = enable ? "Requested phone SFTP start." : "Requested phone SFTP stop."
-            try await publishDockWidget()
+            let parts = rest.split(separator: ".", maxSplits: 2).map(String.init)
+            guard parts.count >= 2 else { return true }
+            let verb = parts[0]
+            let deviceId = parts[1]
+            switch verb {
+            case "on", "off":
+                let enable = (verb == "on")
+                _ = try? await engine.execute(.setSftpEnabled(target: .device(deviceId), enable: enable))
+                if !enable {
+                    sftpEntries = []
+                    sftpCurrentPath = "/"
+                    sftpError = nil
+                }
+                dockStatusNotice = enable ? "Requested phone SFTP start." : "Requested phone SFTP stop."
+                try await publishDockWidget()
+            case "refresh":
+                await loadSftpDirectory(deviceId: deviceId, path: sftpCurrentPath)
+            case "up":
+                let parent = RelaySftpClient.parentRemotePath(sftpCurrentPath)
+                await loadSftpDirectory(deviceId: deviceId, path: parent)
+            case "cd":
+                if parts.count == 3, let targetPath = RelayDockWidgetBuilder.decodeSftpActionPath(parts[2]) {
+                    await loadSftpDirectory(deviceId: deviceId, path: targetPath)
+                }
+            case "get":
+                if parts.count == 3, let targetPath = RelayDockWidgetBuilder.decodeSftpActionPath(parts[2]) {
+                    await pullSftpFile(deviceId: deviceId, remotePath: targetPath)
+                }
+            default:
+                break
+            }
             return true
         }
 
@@ -348,5 +400,65 @@ extension RelayExtensionController {
         }
 
         return false
+    }
+
+    func refreshSftpDirectoryIfActive() async {
+        guard activeDockTab == .files, activeFilesSubTab == .folders else { return }
+        let devices = await engine.currentSnapshots()
+        guard let targetId = resolvedTargetId(from: settingsStore.current, devices: devices),
+              let entity = await engine.registry.entity(id: targetId) else { return }
+        let ext = await entity.extensions.currentState
+        guard ext.sftp?.enabled == true else { return }
+        await loadSftpDirectory(deviceId: targetId, path: sftpCurrentPath)
+    }
+
+    func loadSftpDirectory(deviceId: String, path: String) async {
+        guard let entity = await engine.registry.entity(id: deviceId) else { return }
+        guard let sftp = await entity.extensions.currentState.sftp, sftp.enabled else {
+            sftpError = "Phone SFTP server is off."
+            sftpLoading = false
+            try? await publishDockWidget()
+            return
+        }
+        let normalized = RelaySftpClient.normalizeRemotePath(path)
+        sftpLoading = true
+        sftpError = nil
+        try? await publishDockWidget()
+
+        do {
+            let listed = try await RelaySftpClient.listDirectory(host: sftp.host, port: sftp.port, path: normalized)
+            sftpCurrentPath = normalized
+            sftpEntries = listed
+            sftpError = nil
+        } catch {
+            sftpError = error.localizedDescription
+        }
+        sftpLoading = false
+        try? await publishDockWidget()
+    }
+
+    func pullSftpFile(deviceId: String, remotePath: String) async {
+        guard let entity = await engine.registry.entity(id: deviceId) else { return }
+        guard let sftp = await entity.extensions.currentState.sftp, sftp.enabled else {
+            dockStatusNotice = "Phone SFTP server is off."
+            try? await publishDockWidget()
+            return
+        }
+        let policy = await entity.record.policy
+        let destRoot = (policy.receiveFolderPath?.isEmpty == false)
+            ? URL(fileURLWithPath: policy.receiveFolderPath!, isDirectory: true)
+            : URL(fileURLWithPath: NSHomeDirectory() + "/Downloads", isDirectory: true)
+        do {
+            let localURL = try await RelaySftpClient.downloadFile(
+                host: sftp.host,
+                port: sftp.port,
+                remotePath: remotePath,
+                to: destRoot
+            )
+            dockStatusNotice = "Saved \(localURL.lastPathComponent) to \(destRoot.lastPathComponent)."
+        } catch {
+            dockStatusNotice = "SFTP download failed: \(error.localizedDescription)"
+        }
+        try? await publishDockWidget()
     }
 }

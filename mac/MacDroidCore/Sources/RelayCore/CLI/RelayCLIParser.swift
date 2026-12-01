@@ -19,6 +19,12 @@ public enum RelayCLIOperation: Equatable, Sendable {
     case finderUninstall(servicesDir: URL?, json: Bool)
     case finderStatus(servicesDir: URL?, json: Bool)
     case finderSend(target: DeviceTarget, paths: [String], stateDir: URL, json: Bool)
+    case macSharesList(stateDir: URL, json: Bool)
+    case macSharesAdd(path: String, mode: MacFolderAccessMode, stateDir: URL, json: Bool)
+    case macSharesSetMode(idOrPath: String, mode: MacFolderAccessMode, stateDir: URL, json: Bool)
+    case macSharesRemove(idOrPath: String, stateDir: URL, json: Bool)
+    case photoCacheTTLGet(stateDir: URL, json: Bool)
+    case photoCacheTTLSet(minutes: Int, stateDir: URL, json: Bool)
     case command(command: RelayCommand, stateDir: URL, json: Bool)
 }
 
@@ -65,6 +71,8 @@ public enum RelayCLIParser {
       camera capture --dest <folder> [--lens back|front] | cancel <deviceId> <requestId>
       wallpaper get
       sftp status | enable | disable
+      mac-shares list | add <path> [--mode read-only|write-only] | set-mode <id|path> <read-only|write-only> | remove <id|path>
+      settings photo-cache-ttl [minutes]
       webcam start <deviceId> [--lens back|front] [--width 1280] [--height 720] [--fps 30] | stop <deviceId> | lens <deviceId> <back|front> | torch <deviceId> <on|off> | status
       adb status | setup | pair <deviceId> --code <6-digits> [--port <port>] [--ip <ip>] [--connect-port <port>] | connect <deviceId>
       events
@@ -157,6 +165,10 @@ public enum RelayCLIParser {
             return .command(command: try parseWebcam(rest, target: target), stateDir: stateDir, json: json)
         case "adb":
             return .command(command: try parseAdb(rest, target: target), stateDir: stateDir, json: json)
+        case "mac-shares":
+            return try parseMacShares(rest, stateDir: stateDir, json: json)
+        case "settings":
+            return try parseSettings(rest, stateDir: stateDir, json: json)
         default:
             throw RelayCLIError.invalidArguments("Unknown command '\(root)'. Run `relay --help`.")
         }

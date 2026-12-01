@@ -27,5 +27,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         graph.photosBridge.refreshAccess()
+        dev.macdroid.app.ui.share.DirectShareShortcuts.publish(this)
     }
 }

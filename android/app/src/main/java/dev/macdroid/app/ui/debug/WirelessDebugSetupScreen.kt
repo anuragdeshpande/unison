@@ -98,11 +98,14 @@ fun WirelessDebugSetupScreen(onBack: () -> Unit) {
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
-                Text("Wireless Debugging Setup", style = MaterialTheme.typography.titleLarge)
+                Text("Wireless Debugging Setup", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { debugManager.refresh() }) {
+                    Text("Refresh")
+                }
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
@@ -127,7 +130,7 @@ fun WirelessDebugSetupScreen(onBack: () -> Unit) {
                 done = status.wirelessDebugEnabled,
                 body = "In Developer Options, toggle Wireless Debugging on and allow this Wi-Fi network.",
                 primaryLabel = if (status.wirelessDebugEnabled) "Enabled ✓" else "Open Developer Options",
-                primaryEnabled = status.developerOptionsEnabled,
+                primaryEnabled = true,
                 onPrimary = {
                     runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
                 },
@@ -166,7 +169,6 @@ fun WirelessDebugSetupScreen(onBack: () -> Unit) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            enabled = status.developerOptionsEnabled,
                             onClick = {
                                 if (Permissions.needsNotifications && !Permissions.hasNotifications(context) &&
                                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU

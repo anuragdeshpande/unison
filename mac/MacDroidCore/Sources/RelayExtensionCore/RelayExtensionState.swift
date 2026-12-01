@@ -31,23 +31,60 @@ public enum RelayDockTab: String, Codable, Equatable, CaseIterable, Sendable {
     }
 }
 
+/// Secondary sub-navigation tabs rendered above the centered separator inside the Files tab.
+public enum RelayFilesSubTab: String, Codable, Equatable, CaseIterable, Sendable {
+    case folders
+    case transfers
+
+    public var title: String {
+        switch self {
+        case .folders: return "Folders"
+        case .transfers: return "Transfers"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .folders: return "folder.badge.gearshape"
+        case .transfers: return "arrow.up.arrow.down.circle"
+        }
+    }
+}
+
 /// Persistent extension-level settings synced alongside per-device `DevicePolicy` records.
 public struct RelayExtensionPersistentSettings: Codable, Equatable, Sendable {
     public var isEnabled: Bool
     public var selectedDeviceId: String?
     public var defaultPolicy: DevicePolicy
     public var mockupRepoBaseURL: String?
+    public var photoCacheTTLMinutes: Int
+    public var macSharedFolders: [MacSharedFolder]
 
     public init(
         isEnabled: Bool = true,
         selectedDeviceId: String? = nil,
         defaultPolicy: DevicePolicy = DevicePolicy(),
-        mockupRepoBaseURL: String? = nil
+        mockupRepoBaseURL: String? = nil,
+        photoCacheTTLMinutes: Int = 30,
+        macSharedFolders: [MacSharedFolder] = []
     ) {
         self.isEnabled = isEnabled
         self.selectedDeviceId = selectedDeviceId
         self.defaultPolicy = defaultPolicy
         self.mockupRepoBaseURL = mockupRepoBaseURL
+        self.photoCacheTTLMinutes = max(5, min(240, photoCacheTTLMinutes))
+        self.macSharedFolders = macSharedFolders
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        selectedDeviceId = try c.decodeIfPresent(String.self, forKey: .selectedDeviceId)
+        defaultPolicy = try c.decodeIfPresent(DevicePolicy.self, forKey: .defaultPolicy) ?? DevicePolicy()
+        mockupRepoBaseURL = try c.decodeIfPresent(String.self, forKey: .mockupRepoBaseURL)
+        let ttl = try c.decodeIfPresent(Int.self, forKey: .photoCacheTTLMinutes) ?? 30
+        photoCacheTTLMinutes = max(5, min(240, ttl))
+        macSharedFolders = try c.decodeIfPresent([MacSharedFolder].self, forKey: .macSharedFolders) ?? []
     }
 }
 
@@ -105,6 +142,8 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
     public let clipboardItemCount: Int
     public let finderQuickActionInstalled: Bool
     public let finderCaptureQuickActionInstalled: Bool
+    public let photoCacheTTLMinutes: Int
+    public let macSharedFolders: [MacSharedFolder]
     public let permissionWarning: String?
     public let statusNotice: String?
 
@@ -118,6 +157,8 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
         clipboardItemCount: Int,
         finderQuickActionInstalled: Bool = false,
         finderCaptureQuickActionInstalled: Bool = false,
+        photoCacheTTLMinutes: Int = 30,
+        macSharedFolders: [MacSharedFolder] = [],
         permissionWarning: String? = nil,
         statusNotice: String? = nil
     ) {
@@ -130,6 +171,8 @@ public struct RelaySettingsSnapshot: Equatable, Sendable {
         self.clipboardItemCount = clipboardItemCount
         self.finderQuickActionInstalled = finderQuickActionInstalled
         self.finderCaptureQuickActionInstalled = finderCaptureQuickActionInstalled
+        self.photoCacheTTLMinutes = photoCacheTTLMinutes
+        self.macSharedFolders = macSharedFolders
         self.permissionWarning = permissionWarning
         self.statusNotice = statusNotice
     }

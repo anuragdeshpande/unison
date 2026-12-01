@@ -85,6 +85,12 @@ object MessageCodec {
             Message.AdbRefresh -> "adb.refresh" to JsonObject(emptyMap())
             Message.AdbOpenSetup -> "adb.open_setup" to JsonObject(emptyMap())
             is Message.AdbPairCode -> "adb.pair_code" to json.encodeToJsonElement(AdbPairCodeBody.serializer(), message.body)
+            Message.MacFilesRootsGet -> "mac.files.roots" to JsonObject(emptyMap())
+            is Message.MacFilesRootsList -> "mac.files.roots.list" to json.encodeToJsonElement(MacSharedRootsBody.serializer(), message.body)
+            is Message.MacFilesList -> "mac.files.list" to json.encodeToJsonElement(MacFilesListRequestBody.serializer(), message.body)
+            is Message.MacFilesEntries -> "mac.files.entries" to json.encodeToJsonElement(MacFilesEntriesBody.serializer(), message.body)
+            is Message.MacFilesPull -> "mac.files.pull" to json.encodeToJsonElement(MacFilesPullRequestBody.serializer(), message.body)
+            is Message.MacFilesUploadTarget -> "mac.files.upload_target" to json.encodeToJsonElement(MacFilesUploadTargetBody.serializer(), message.body)
             is Message.Unknown -> throw IllegalArgumentException("cannot encode unknown message type ${message.type}")
         }
         return buildJsonObject {
@@ -166,6 +172,12 @@ object MessageCodec {
                 "adb.refresh" -> Message.AdbRefresh
                 "adb.open_setup" -> Message.AdbOpenSetup
                 "adb.pair_code" -> Message.AdbPairCode(json.decodeFromJsonElement(AdbPairCodeBody.serializer(), body))
+                "mac.files.roots" -> Message.MacFilesRootsGet
+                "mac.files.roots.list" -> Message.MacFilesRootsList(json.decodeFromJsonElement(MacSharedRootsBody.serializer(), body))
+                "mac.files.list" -> Message.MacFilesList(json.decodeFromJsonElement(MacFilesListRequestBody.serializer(), body))
+                "mac.files.entries" -> Message.MacFilesEntries(json.decodeFromJsonElement(MacFilesEntriesBody.serializer(), body))
+                "mac.files.pull" -> Message.MacFilesPull(json.decodeFromJsonElement(MacFilesPullRequestBody.serializer(), body))
+                "mac.files.upload_target" -> Message.MacFilesUploadTarget(json.decodeFromJsonElement(MacFilesUploadTargetBody.serializer(), body))
                 else -> Message.Unknown(type)
             }
         } catch (e: IllegalArgumentException) { // includes SerializationException

@@ -2,7 +2,7 @@ package dev.macdroid.app.ui.tour
 
 /** Each control the tour can highlight, in tour order (spec: "The guided tour", prototype v2). */
 enum class TourTarget {
-    ScanQr, AllowLocalNetwork, AllowCamera, Send, SendPhotos, NotificationsTab, TurnOnNotifications, NotificationsAgree, ClipboardTab, SendClipboard, SettingsTab, ControlSwitch, ControlAgree,
+    ScanQr, AllowLocalNetwork, AllowCamera, Send, SendPhotos, TurnOnNotifications, NotificationsAgree, ClipboardTab, SendClipboard, SettingsTab, ControlSwitch, ControlAgree,
     /** Home's connection card: step 1 on a phone that's paired but not connected (no step of its own). */
     StatusCard,
 }
@@ -119,7 +119,7 @@ class TourFlow(saved: TourPrefs.State) {
             step(0, TourTarget.AllowCamera, "The camera is only used to read the QR code. Tap While using the app."),
             step(1, TourTarget.Send, "You're connected! Now tap Send."),
             step(1, TourTarget.SendPhotos, "Pick Photos, then choose any photo."),
-            step(2, TourTarget.NotificationsTab, "Open the Notifications tab."),
+            step(2, TourTarget.SettingsTab, "Open Settings, then Notifications."),
             step(2, TourTarget.TurnOnNotifications, "Tap Turn on notification access."),
             step(2, TourTarget.NotificationsAgree, "Read what Archipelago does with them, then tap Agree."),
             step(3, TourTarget.ClipboardTab, "Open Clipboard."),

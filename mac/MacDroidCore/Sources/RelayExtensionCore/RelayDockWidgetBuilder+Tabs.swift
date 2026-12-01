@@ -233,6 +233,144 @@ extension RelayDockWidgetBuilder {
     }
 
     private static func buildFilesTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {
+        switch snapshot.activeFilesSubTab {
+        case .folders:
+            return buildFilesFoldersSubTab(snapshot: snapshot, device: device)
+        case .transfers:
+            return buildFilesTransfersSubTab(snapshot: snapshot, device: device)
+        }
+    }
+
+    private static func buildFilesFoldersSubTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {
+        var nodes: [[String: Any]] = []
+        let sftp = snapshot.extensionsState?.sftp
+
+        if let sftp {
+            var trailing: [[String: Any]] = [[
+                "type": "button",
+                "id": "relay_dock_sftp_toggle",
+                "title": sftp.enabled ? "Stop" : "Start",
+                "action_id": "relay.dock.sftp.\(sftp.enabled ? "off" : "on").\(device.id)",
+                "style": sftp.enabled ? "secondary" : "prominent",
+            ]]
+            if sftp.enabled {
+                trailing.append([
+                    "type": "button",
+                    "id": "relay_dock_sftp_refresh",
+                    "title": "Refresh",
+                    "icon": "arrow.clockwise",
+                    "action_id": "relay.dock.sftp.refresh.\(device.id)",
+                    "style": "secondary",
+                ])
+            }
+            nodes.append([
+                "type": "metric_row",
+                "id": "relay_dock_sftp_row",
+                "label": "Phone SFTP",
+                "value_text": sftp.enabled ? "\(sftp.host):\(sftp.port)" : "Off (\(sftp.rootLabel))",
+                "icon": "server.rack",
+                "tone": sftp.enabled ? "success" : "neutral",
+                "trailing_nodes": trailing,
+            ])
+        }
+
+        guard let sftp, sftp.enabled else {
+            nodes.append([
+                "type": "callout",
+                "id": "relay_dock_sftp_disabled_hint",
+                "message": "Start the phone SFTP server to browse folders on \(device.displayName).",
+                "icon": "folder.badge.questionmark",
+                "tone": "neutral",
+            ])
+            return nodes
+        }
+
+        var pathButtons: [[String: Any]] = []
+        if snapshot.sftpCurrentPath != "/" {
+            pathButtons.append([
+                "id": "relay_dock_sftp_up",
+                "title": "Up",
+                "icon": "arrow.up.left",
+                "action_id": "relay.dock.sftp.up.\(device.id)",
+                "style": "secondary",
+            ])
+        }
+        if !pathButtons.isEmpty {
+            nodes.append([
+                "type": "button_group",
+                "id": "relay_dock_sftp_nav_btns",
+                "buttons": pathButtons,
+                "spacing": 8.0,
+                "alignment": "leading",
+            ])
+        }
+
+        nodes.append([
+            "type": "text",
+            "id": "relay_dock_sftp_cwd",
+            "content": "Path: \(snapshot.sftpCurrentPath)",
+            "style": "caption",
+            "bold": true,
+        ])
+
+        if snapshot.sftpLoading {
+            nodes.append([
+                "type": "progress",
+                "id": "relay_dock_sftp_loading",
+                "label": "Browsing \(snapshot.sftpCurrentPath)…",
+                "tone": "accent",
+            ])
+            return nodes
+        }
+
+        if let err = snapshot.sftpError, !err.isEmpty {
+            nodes.append([
+                "type": "callout",
+                "id": "relay_dock_sftp_error",
+                "message": err,
+                "icon": "exclamationmark.triangle",
+                "tone": "warning",
+            ])
+            return nodes
+        }
+
+        if snapshot.sftpEntries.isEmpty {
+            nodes.append([
+                "type": "callout",
+                "id": "relay_dock_sftp_empty",
+                "message": "Folder is empty. Tap Refresh to reload.",
+                "icon": "folder",
+                "tone": "neutral",
+            ])
+            return nodes
+        }
+
+        for entry in snapshot.sftpEntries.prefix(30) {
+            let encodedPath = encodeSftpActionPath(entry.path)
+            let actionId = entry.isDirectory
+                ? "relay.dock.sftp.cd.\(device.id).\(encodedPath)"
+                : "relay.dock.sftp.get.\(device.id).\(encodedPath)"
+            nodes.append([
+                "type": "list_row",
+                "id": "relay_dock_sftp_entry_\(encodedPath)",
+                "title": entry.name,
+                "subtitle": entry.isDirectory ? "Folder" : "\(entry.size) B",
+                "icon": entry.isDirectory ? "folder.fill" : "doc",
+                "leading": [[String: Any]](),
+                "trailing": [[
+                    "type": "button",
+                    "id": "relay_dock_sftp_act_\(encodedPath)",
+                    "title": entry.isDirectory ? "Open" : "Get",
+                    "action_id": actionId,
+                    "style": "secondary",
+                ]],
+            ])
+        }
+
+        return nodes
+    }
+
+    private static func buildFilesTransfersSubTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {
         var nodes: [[String: Any]] = [[
             "type": "button_group",
             "id": "relay_dock_files_btns",
@@ -256,24 +394,6 @@ extension RelayDockWidgetBuilder {
             "alignment": "leading",
         ]]
 
-        if let sftp = snapshot.extensionsState?.sftp {
-            nodes.append([
-                "type": "metric_row",
-                "id": "relay_dock_sftp_row",
-                "label": "Phone SFTP Server",
-                "value_text": sftp.enabled ? "\(sftp.host):\(sftp.port)" : "Off (\(sftp.rootLabel))",
-                "icon": "server.rack",
-                "tone": sftp.enabled ? "success" : "neutral",
-                "trailing_nodes": [[
-                    "type": "button",
-                    "id": "relay_dock_sftp_toggle",
-                    "title": sftp.enabled ? "Stop" : "Start",
-                    "action_id": "relay.dock.sftp.\(sftp.enabled ? "off" : "on").\(device.id)",
-                    "style": "secondary",
-                ]],
-            ])
-        }
-
         if snapshot.recentTransfers.isEmpty {
             nodes.append([
                 "type": "callout",
@@ -283,7 +403,7 @@ extension RelayDockWidgetBuilder {
                 "tone": "neutral",
             ])
         } else {
-            for rec in snapshot.recentTransfers.prefix(4) {
+            for rec in snapshot.recentTransfers.prefix(6) {
                 nodes.append([
                     "type": "list_row",
                     "id": "relay_dock_xfer_\(rec.id)",
@@ -296,6 +416,24 @@ extension RelayDockWidgetBuilder {
             }
         }
         return nodes
+    }
+
+    static func encodeSftpActionPath(_ path: String) -> String {
+        Data(path.utf8)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    static func decodeSftpActionPath(_ token: String) -> String? {
+        var b64 = token
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        let rem = b64.count % 4
+        if rem > 0 { b64 += String(repeating: "=", count: 4 - rem) }
+        guard let data = Data(base64Encoded: b64) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func buildPhotosTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {

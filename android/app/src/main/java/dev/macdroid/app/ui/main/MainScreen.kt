@@ -7,7 +7,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -27,21 +26,24 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.macdroid.app.ui.clipboard.ClipboardScreen
 import dev.macdroid.app.ui.files.FilesScreen
-import dev.macdroid.app.ui.notifications.NotificationsScreen
+import dev.macdroid.app.ui.settings.SettingsHubScreen
 import dev.macdroid.app.ui.tour.LocalTour
 import dev.macdroid.app.ui.tour.TourTarget
 import dev.macdroid.app.ui.tour.tourTarget
 
 enum class MainTab(val route: String, val label: String, val icon: ImageVector, val tourTarget: TourTarget?) {
     Home("home", "Home", Icons.Rounded.Home, null),
-    Notifications("notifications", "Notifications", Icons.Rounded.Notifications, TourTarget.NotificationsTab),
     Clipboard("clipboard", "Clipboard", Icons.Rounded.ContentPaste, TourTarget.ClipboardTab),
     Files("files", "Files", Icons.Rounded.Folder, null),
     Settings("settings", "Settings", Icons.Rounded.Settings, TourTarget.SettingsTab),
 }
 
 @Composable
-fun MainScreen(onForget: () -> Unit, onOpenWirelessDebug: () -> Unit = {}) {
+fun MainScreen(
+    onForget: () -> Unit,
+    onOpenWirelessDebug: () -> Unit = {},
+    onOpenSettingsCategory: (String) -> Unit = {},
+) {
     val tabs = rememberNavController()
     val backStack by tabs.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
@@ -86,13 +88,11 @@ fun MainScreen(onForget: () -> Unit, onOpenWirelessDebug: () -> Unit = {}) {
     ) { padding ->
         NavHost(tabs, startDestination = MainTab.Home.route, modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
             composable(MainTab.Home.route) { HomeScreen(onPairAgain = onForget) }
-            composable(MainTab.Notifications.route) { NotificationsScreen() }
             composable(MainTab.Clipboard.route) { ClipboardScreen() }
             composable(MainTab.Files.route) { FilesScreen() }
             composable(MainTab.Settings.route) {
-                SettingsScreen(
-                    onForget = onForget,
-                    onShowTour = goHome,
+                SettingsHubScreen(
+                    onOpenCategory = onOpenSettingsCategory,
                     onOpenWirelessDebug = onOpenWirelessDebug,
                 )
             }

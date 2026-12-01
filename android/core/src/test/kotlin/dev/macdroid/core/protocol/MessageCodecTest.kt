@@ -126,6 +126,7 @@ class MessageCodecTest {
                 "files", "notifications", "clipboard", "ring", "links",
                 "media", "photos", "mirror", "control", "calls",
                 "camera_capture", "wallpaper", "sftp", "webcam", "wireless_debug",
+                "macFiles",
             ),
             Features.SUPPORTED,
         )

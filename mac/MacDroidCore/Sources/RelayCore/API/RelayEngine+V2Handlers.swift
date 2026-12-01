@@ -85,6 +85,13 @@ extension RelayEngine {
             )
             return .message(output)
 
+        case .setMacSharedFolders(let folders):
+            let entities = await registry.resolve(target: .all)
+            for entity in entities {
+                await entity.extensions.setMacSharedFolders(folders)
+            }
+            return .ok
+
         default:
             throw RelayError.invalidInput("Unsupported v2 extension command")
         }

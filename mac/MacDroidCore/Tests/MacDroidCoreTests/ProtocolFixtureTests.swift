@@ -108,6 +108,7 @@ import Testing
             Feature.files, Feature.notifications, Feature.clipboard, Feature.ring, Feature.links,
             Feature.media, Feature.photos, Feature.mirror, Feature.control, Feature.calls,
             Feature.cameraCapture, Feature.wallpaper, Feature.sftp, Feature.webcam, Feature.wirelessDebug,
+            Feature.macFiles,
         ])
     }
 

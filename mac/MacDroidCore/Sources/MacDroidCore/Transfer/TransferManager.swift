@@ -98,6 +98,8 @@ public actor TransferManager {
     private var photoRequests: [String: Bool] = [:]
     /// Remote camera captures requested from Finder: transfer/request id -> destination folder.
     private var cameraCaptureFolders: [String: URL] = [:]
+    /// Pending write-only Mac shared folder override requested by a connected phone before uploading files.
+    private var pendingSharedUploadFolder: (url: URL, expiresAt: Date)?
     let sourceAccess: any SourceAccess
     private let freeSpace: @Sendable (URL) -> Int64?
     let now: @Sendable () -> Date
@@ -243,6 +245,14 @@ public actor TransferManager {
     public func expectCameraCapture(requestId: String, destinationFolder: URL) {
         cameraCaptureFolders[requestId] = destinationFolder
     }
+    /// Sets a temporary destination folder override when the phone uploads into a write-only shared Mac folder.
+    public func setPendingSharedUploadFolder(_ folder: URL?) {
+        if let folder {
+            pendingSharedUploadFolder = (folder, now().addingTimeInterval(300))
+        } else {
+            pendingSharedUploadFolder = nil
+        }
+    }
     /// Clears a pending remote camera capture expectation if cancelled or failed before transfer starts.
     public func forgetCameraCapture(requestId: String) {
         cameraCaptureFolders.removeValue(forKey: requestId)
@@ -348,8 +358,17 @@ public actor TransferManager {
             }
             return
         }
-        // Clipboard images never ask (spec §2.3); files may wait on a save panel, so deciding runs on its own.
-        let fixed: SaveLocation? = isClipboard ? clipboardDirectory.map(SaveLocation.folder) : nil
+        // Clipboard images never ask (spec §2.3); files check shared-upload override, else ask/use save location.
+        let fixed: SaveLocation? = {
+            if isClipboard {
+                return clipboardDirectory.map(SaveLocation.folder)
+            }
+            if let override = pendingSharedUploadFolder, override.expiresAt > now() {
+                try? FileManager.default.createDirectory(at: override.url, withIntermediateDirectories: true)
+                return .folder(override.url)
+            }
+            return nil
+        }()
         decisions[id] = Task { await self.decide(IncomingOffer(id: id, name: name, size: offer.size, mime: offer.mime), fixed: fixed) }
     }
 

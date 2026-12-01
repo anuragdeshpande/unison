@@ -8,7 +8,7 @@ public enum ProtocolInfo {
         Feature.files, Feature.notifications, Feature.clipboard, Feature.ring,
         Feature.links, Feature.media, Feature.photos, Feature.mirror,
         Feature.control, Feature.calls,
-        Feature.cameraCapture, Feature.wallpaper, Feature.sftp, Feature.webcam, Feature.wirelessDebug,
+        Feature.cameraCapture, Feature.wallpaper, Feature.sftp, Feature.webcam, Feature.wirelessDebug, Feature.macFiles,
     ]
 }
 
@@ -29,6 +29,7 @@ public enum Feature {
     public static let sftp = "sftp"
     public static let webcam = "webcam"
     public static let wirelessDebug = "wireless_debug"
+    public static let macFiles = "macFiles"
 }
 
 public struct Hello: Codable, Equatable, Sendable {
@@ -930,6 +931,86 @@ public struct AdbPairCode: Codable, Equatable, Sendable {
     }
 }
 
+public struct MacSharedRoot: Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var path: String
+    public var mode: String
+
+    public init(id: String, name: String, path: String, mode: String) {
+        self.id = id
+        self.name = name
+        self.path = path
+        self.mode = mode
+    }
+}
+
+public struct MacSharedRoots: Codable, Equatable, Sendable {
+    public var roots: [MacSharedRoot]
+
+    public init(roots: [MacSharedRoot]) {
+        self.roots = roots
+    }
+}
+
+public struct MacFilesListRequest: Codable, Equatable, Sendable {
+    public var rootId: String
+    public var path: String
+
+    public init(rootId: String, path: String) {
+        self.rootId = rootId
+        self.path = path
+    }
+}
+
+public struct MacFileEntry: Codable, Equatable, Sendable {
+    public var name: String
+    public var isDirectory: Bool
+    public var size: Int64
+
+    public init(name: String, isDirectory: Bool, size: Int64) {
+        self.name = name
+        self.isDirectory = isDirectory
+        self.size = size
+    }
+}
+
+public struct MacFilesEntries: Codable, Equatable, Sendable {
+    public var rootId: String
+    public var path: String
+    public var mode: String
+    public var entries: [MacFileEntry]
+    public var error: String?
+
+    public init(rootId: String, path: String, mode: String, entries: [MacFileEntry], error: String? = nil) {
+        self.rootId = rootId
+        self.path = path
+        self.mode = mode
+        self.entries = entries
+        self.error = error
+    }
+}
+
+public struct MacFilesPullRequest: Codable, Equatable, Sendable {
+    public var rootId: String
+    public var path: String
+
+    public init(rootId: String, path: String) {
+        self.rootId = rootId
+        self.path = path
+    }
+}
+
+public struct MacFilesUploadTarget: Codable, Equatable, Sendable {
+    public var rootId: String
+    public var path: String?
+
+    public init(rootId: String, path: String? = nil) {
+        self.rootId = rootId
+        self.path = path
+    }
+}
+
 public enum Message: Equatable, Sendable {
     case hello(Hello)
     case deviceStatus(DeviceStatus)
@@ -995,6 +1076,12 @@ public enum Message: Equatable, Sendable {
     case adbRefresh
     case adbOpenSetup
     case adbPairCode(AdbPairCode)
+    case macFilesRootsGet
+    case macFilesRootsList(MacSharedRoots)
+    case macFilesList(MacFilesListRequest)
+    case macFilesEntries(MacFilesEntries)
+    case macFilesPull(MacFilesPullRequest)
+    case macFilesUploadTarget(MacFilesUploadTarget)
     /// A type this version doesn't understand. Decoded so callers can ignore it; never encoded.
     case unknown(type: String)
 }

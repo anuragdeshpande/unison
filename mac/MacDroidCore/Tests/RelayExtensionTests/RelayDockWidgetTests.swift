@@ -135,8 +135,10 @@ final class RelayDockWidgetTests: XCTestCase {
 
         let specJSON = String(data: try JSONSerialization.data(withJSONObject: spec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
         XCTAssertTrue(specJSON.contains("relay_dock_square_mockup_phone-b"))
+        XCTAssertTrue(specJSON.contains("relay_dock_hover_phone_mockup"))
+        XCTAssertTrue(specJSON.contains("\"dock_surface_layout\""))
+        XCTAssertFalse(specJSON.contains("\"scroll_container\""))
         XCTAssertTrue(specJSON.contains("Nightcall"))
-        XCTAssertTrue(specJSON.contains("centered_partial"))
 
         // Trigger Mirror, Ring, Media, Clipboard, Photos on phone-b — must NEVER leak into Settings statusNotice
         for action in ["relay.dock.mirror.phone-b", "relay.dock.ring.phone-b", "relay.dock.media.next.phone-b", "relay.dock.photos.phone-b"] {
@@ -320,5 +322,40 @@ final class RelayDockWidgetTests: XCTestCase {
         let pagedJSON = String(data: try JSONSerialization.data(withJSONObject: pagedSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
         XCTAssertTrue(pagedJSON.contains("relay.dock.photos.more.pixel-11"))
         XCTAssertTrue(pagedJSON.contains("Showing 1 of 90"))
+
+        // 5. Files tab emits sub_navigation (Folders / Transfers) & bright HiDPI v3 composite lifts dark wallpaper luminance
+        let filesSnap = RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [device],
+            selectedDeviceId: "pixel-11",
+            activeTab: .files,
+            compositedMockupPath: compositedPath,
+            activeFilesSubTab: .folders,
+            sftpCurrentPath: "/DCIM",
+            sftpEntries: [SftpRemoteEntry(name: "Camera", path: "/DCIM/Camera", isDirectory: true, size: 0)]
+        )
+        let filesSpec = RelayDockWidgetBuilder.buildSpec(from: filesSnap)
+        let verticalFiles = try XCTUnwrap(filesSpec["vertical_expanded"] as? [String: Any])
+        XCTAssertEqual(verticalFiles["type"] as? String, "dock_surface_layout")
+        let subNav = try XCTUnwrap(verticalFiles["sub_navigation"] as? [String: Any])
+        XCTAssertEqual(subNav["action_id"] as? String, "relay.dock.files.subtab")
+        let filesJSON = String(data: try JSONSerialization.data(withJSONObject: filesSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
+        XCTAssertTrue(filesJSON.contains("\"folders\""))
+        XCTAssertTrue(filesJSON.contains("\"transfers\""))
+        XCTAssertTrue(filesJSON.contains("relay_dock_hover_phone_mockup"))
+
+        let darkWallpaper = NSImage(size: NSSize(width: 80, height: 160), flipped: false) { _ in
+            NSColor(srgbRed: 0.12, green: 0.14, blue: 0.18, alpha: 1.0).setFill()
+            NSRect(x: 0, y: 0, width: 80, height: 160).fill()
+            return true
+        }
+        guard let darkCG = darkWallpaper.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return XCTFail("Expected CGImage")
+        }
+        let brightened = PhoneMockupCompositor.brightenForActiveDisplay(darkCG)
+        let rep = NSBitmapImageRep(cgImage: brightened)
+        let centerColor = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2))
+        let luma = (Double(centerColor.redComponent) + Double(centerColor.greenComponent) + Double(centerColor.blueComponent)) / 3.0
+        XCTAssertGreaterThan(luma, 0.22)
     }
 }

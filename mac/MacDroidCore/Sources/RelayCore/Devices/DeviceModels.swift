@@ -34,6 +34,7 @@ public enum DeviceCapability: String, Codable, Hashable, CaseIterable, Sendable 
     case sftp
     case webcam
     case wirelessDebug
+    case macFiles
 
     public static func fromProtocolFeatures(_ features: [String]) -> Set<DeviceCapability> {
         var result: Set<DeviceCapability> = []
@@ -54,10 +55,46 @@ public enum DeviceCapability: String, Codable, Hashable, CaseIterable, Sendable 
             case Feature.sftp: result.insert(.sftp)
             case Feature.webcam: result.insert(.webcam)
             case Feature.wirelessDebug: result.insert(.wirelessDebug)
+            case Feature.macFiles: result.insert(.macFiles)
             default: break
             }
         }
         return result
+    }
+}
+
+/// Access mode for a Mac folder shared with paired phones.
+/// Every newly shared folder defaults to `.readOnly` and can be toggled to `.writeOnly`.
+public enum MacFolderAccessMode: String, Codable, Equatable, Sendable {
+    case readOnly = "read_only"
+    case writeOnly = "write_only"
+
+    public var label: String {
+        switch self {
+        case .readOnly: return "Read-Only"
+        case .writeOnly: return "Write-Only"
+        }
+    }
+}
+
+/// A Mac directory exposed to paired phones over Relay's mTLS protocol.
+public struct MacSharedFolder: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public var path: String
+    public var displayName: String
+    public var accessMode: MacFolderAccessMode
+
+    public init(
+        id: String = UUID().uuidString.lowercased(),
+        path: String,
+        displayName: String? = nil,
+        accessMode: MacFolderAccessMode = .readOnly
+    ) {
+        self.id = id
+        self.path = path
+        let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.displayName = (name?.isEmpty == false) ? name! : URL(fileURLWithPath: path).lastPathComponent
+        self.accessMode = accessMode
     }
 }
 

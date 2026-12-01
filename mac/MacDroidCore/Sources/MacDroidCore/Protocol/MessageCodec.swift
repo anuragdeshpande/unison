@@ -82,6 +82,12 @@ public enum MessageCodec {
         case .adbRefresh: return try encode(type: "adb.refresh", id: id, body: Empty())
         case .adbOpenSetup: return try encode(type: "adb.open_setup", id: id, body: Empty())
         case .adbPairCode(let body): return try encode(type: "adb.pair_code", id: id, body: body)
+        case .macFilesRootsGet: return try encode(type: "mac.files.roots", id: id, body: Empty())
+        case .macFilesRootsList(let body): return try encode(type: "mac.files.roots.list", id: id, body: body)
+        case .macFilesList(let body): return try encode(type: "mac.files.list", id: id, body: body)
+        case .macFilesEntries(let body): return try encode(type: "mac.files.entries", id: id, body: body)
+        case .macFilesPull(let body): return try encode(type: "mac.files.pull", id: id, body: body)
+        case .macFilesUploadTarget(let body): return try encode(type: "mac.files.upload_target", id: id, body: body)
         case .unknown(let type): throw MessageCodecError.cannotEncodeUnknown(type)
         }
     }
@@ -155,6 +161,12 @@ public enum MessageCodec {
             case "adb.refresh": return .adbRefresh
             case "adb.open_setup": return .adbOpenSetup
             case "adb.pair_code": return .adbPairCode(try decoder.decode(Incoming<AdbPairCode>.self, from: data).body)
+            case "mac.files.roots": return .macFilesRootsGet
+            case "mac.files.roots.list": return .macFilesRootsList(try decoder.decode(Incoming<MacSharedRoots>.self, from: data).body)
+            case "mac.files.list": return .macFilesList(try decoder.decode(Incoming<MacFilesListRequest>.self, from: data).body)
+            case "mac.files.entries": return .macFilesEntries(try decoder.decode(Incoming<MacFilesEntries>.self, from: data).body)
+            case "mac.files.pull": return .macFilesPull(try decoder.decode(Incoming<MacFilesPullRequest>.self, from: data).body)
+            case "mac.files.upload_target": return .macFilesUploadTarget(try decoder.decode(Incoming<MacFilesUploadTarget>.self, from: data).body)
             case let other: return .unknown(type: other)
             }
         } catch {

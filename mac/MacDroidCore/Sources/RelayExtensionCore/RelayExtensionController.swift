@@ -31,10 +31,16 @@ public actor RelayExtensionController {
     var settingsStatusNotice: String?
     var dockStatusNotice: String?
     var activeDockTab: RelayDockTab = .phone
-    var dockPhotoVisibleLimit: Int = 60
+    var activeFilesSubTab: RelayFilesSubTab = .folders
+    var dockPhotoVisibleLimit: Int = 18
     var photoObserverTasks: [String: Task<Void, Never>] = [:]
     var photoPrefetchedIds: Set<String> = []
     var photoEventPublishTask: Task<Void, Never>?
+    var photoCacheExpiryTask: Task<Void, Never>?
+    var sftpCurrentPath: String = "/"
+    var sftpEntries: [SftpRemoteEntry] = []
+    var sftpLoading: Bool = false
+    var sftpError: String?
 
     public init(
         engine: RelayEngine,
@@ -142,6 +148,8 @@ public actor RelayExtensionController {
             clipboardItemCount: clipboardCount,
             finderQuickActionInstalled: RelayFinderQuickActionInstaller.isInstalled(in: finderServicesDirectory),
             finderCaptureQuickActionInstalled: RelayFinderCaptureQuickActionInstaller.isInstalled(in: finderServicesDirectory),
+            photoCacheTTLMinutes: persistent.photoCacheTTLMinutes,
+            macSharedFolders: persistent.macSharedFolders,
             permissionWarning: permissionWarning,
             statusNotice: settingsStatusNotice
         )
@@ -184,6 +192,7 @@ public actor RelayExtensionController {
             _ = try await engine.start()
             engineRunning = true
         }
+        _ = try? await engine.execute(.setMacSharedFolders(folders: settingsStore.current.macSharedFolders))
         if startControlServer && controlServer == nil {
             let server = RelayControlServer(engine: engine, stateDirectory: stateRoot)
             _ = try await server.start()
@@ -195,6 +204,8 @@ public actor RelayExtensionController {
         stopLiveEventObservation()
         photoEventPublishTask?.cancel()
         photoEventPublishTask = nil
+        photoCacheExpiryTask?.cancel()
+        photoCacheExpiryTask = nil
         for task in photoObserverTasks.values { task.cancel() }
         photoObserverTasks.removeAll()
         photoPrefetchedIds.removeAll()

@@ -338,16 +338,18 @@ final class RelayExtensionTests: XCTestCase {
             XCTAssertTrue(singleJSON.contains("\"\(tab.title)\""), "Missing Dock tab title \(tab.title)")
         }
 
-        // 3. Multi-phone vertical expanded renders top-center phone switcher instead of single-phone mockup
+        // 3. Multi-phone vertical expanded renders top-center phone switcher + Files sub_navigation
         let multiSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
             isEnabled: true,
             devices: [singlePhone, secondPhone],
             selectedDeviceId: secondPhone.id,
-            activeTab: .files
+            activeTab: .files,
+            activeFilesSubTab: .transfers
         ))
         let multiJSON = String(data: try JSONSerialization.data(withJSONObject: multiSpec), encoding: .utf8) ?? ""
         XCTAssertTrue(multiJSON.contains("relay_dock_switcher"))
         XCTAssertFalse(multiJSON.contains("relay_dock_phone_mockup"))
+        XCTAssertTrue(multiJSON.contains("relay_dock_files_subnav"))
         XCTAssertTrue(multiJSON.contains("relay_dock_files_capture"))
     }
 

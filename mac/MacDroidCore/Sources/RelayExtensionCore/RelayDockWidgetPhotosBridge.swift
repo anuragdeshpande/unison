@@ -3,7 +3,67 @@ import MacDroidCore
 import RelayCore
 
 extension RelayExtensionController {
+    static let initialPhotoBatchSize = 18
+    static let photoBatchIncrement = 24
+
+    func touchPhotoCacheActivity() {
+        photoCacheExpiryTask?.cancel()
+        let ttlMinutes = max(1, settingsStore.current.photoCacheTTLMinutes)
+        photoCacheExpiryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ttlMinutes * 60))
+            guard !Task.isCancelled else { return }
+            await self?.expirePhotoCacheToFirstBatch()
+        }
+    }
+
+    func expirePhotoCacheToFirstBatch() async {
+        await purgeDiskPhotoCaches()
+        photoPrefetchedIds.removeAll()
+        dockPhotoVisibleLimit = Self.initialPhotoBatchSize
+        let devices = await engine.currentSnapshots()
+        if let targetId = resolvedTargetId(from: settingsStore.current, devices: devices),
+           let entity = await engine.registry.entity(id: targetId) {
+            let items = await entity.photos.state.items
+            if !items.isEmpty {
+                let firstBatch = Array(items.prefix(Self.initialPhotoBatchSize).map(\.id))
+                await requestThumbnailsInBatches(firstBatch, photosClient: entity.photos)
+            }
+        }
+        try? await publishDockWidget()
+    }
+
+    func clearPhotoCacheNow() async {
+        photoCacheExpiryTask?.cancel()
+        photoCacheExpiryTask = nil
+        await purgeDiskPhotoCaches()
+        photoPrefetchedIds.removeAll()
+        dockPhotoVisibleLimit = Self.initialPhotoBatchSize
+        dockStatusNotice = "Cleared cached photo thumbnails."
+        try? await publishDockWidget()
+        try? await publishSettingsPane()
+    }
+
+    private func purgeDiskPhotoCaches() async {
+        let fm = FileManager.default
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let dragDir = caches.appending(path: "com.archipelago.relay/photo-drag", directoryHint: .isDirectory)
+        try? fm.removeItem(at: dragDir)
+
+        for device in await engine.currentSnapshots() {
+            if let entity = await engine.registry.entity(id: device.id) {
+                let stateDir = await entity.stateDirectory
+                for sub in ["PhotoThumbs", "PhotoFiles"] {
+                    let dir = stateDir.appending(path: sub, directoryHint: .isDirectory)
+                    if let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                        for entry in entries { try? fm.removeItem(at: entry) }
+                    }
+                }
+            }
+        }
+    }
+
     func triggerPhotosWarmupForActiveDevice() async {
+        touchPhotoCacheActivity()
         let devices = await engine.currentSnapshots()
         guard let targetId = resolvedTargetId(from: settingsStore.current, devices: devices),
               let entity = await engine.registry.entity(id: targetId) else {
@@ -19,7 +79,8 @@ extension RelayExtensionController {
     }
 
     func loadMoreDockPhotos(deviceId: String) async {
-        dockPhotoVisibleLimit += 60
+        touchPhotoCacheActivity()
+        dockPhotoVisibleLimit += Self.photoBatchIncrement
         guard let entity = await engine.registry.entity(id: deviceId) else { return }
         let state = await entity.photos.state
         if dockPhotoVisibleLimit > state.items.count && state.hasMore {
@@ -161,6 +222,7 @@ extension RelayExtensionController {
     }
 
     func openDockPhotoPreview(deviceId: String, photoId: String) async {
+        touchPhotoCacheActivity()
         guard let entity = await engine.registry.entity(id: deviceId) else { return }
         switch await entity.photos.fetchFile(photoId, toCache: true) {
         case .success(let url):

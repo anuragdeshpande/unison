@@ -147,6 +147,7 @@ public enum RelayCommand: Codable, Equatable, Sendable {
     case refreshAdb(target: DeviceTarget)
     case openAdbSetup(target: DeviceTarget)
     case pairAdb(deviceId: String, ip: String?, pairingPort: Int?, code: String?, connectPort: Int?)
+    case setMacSharedFolders(folders: [MacSharedFolder])
 }
 
 /// Typed Layer 1 response returned by `RelayEngine.execute(_:)`.

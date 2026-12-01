@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,12 +19,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,9 +57,13 @@ import dev.macdroid.app.ui.tour.tourTarget
 import dev.macdroid.core.notifications.SeenApp
 import java.time.LocalDate
 
-/** The Notifications tab: a control panel, not a history (spec §3.3). */
+/** Notifications control sub-panel inside Settings: a control panel, not a history (spec §3.3). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotificationsScreen(viewModel: NotificationsViewModel = viewModel()) {
+fun NotificationsScreen(
+    onBack: (() -> Unit)? = null,
+    viewModel: NotificationsViewModel = viewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val tour = LocalTour.current
@@ -65,36 +77,63 @@ fun NotificationsScreen(viewModel: NotificationsViewModel = viewModel()) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshAccess() }
     val today = remember { LocalDate.now().toEpochDay() }
     val card = NotificationsPresentation.topCard(state.notifications, state.macName, state.macSupports, state.connected)
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Notifications", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp)) }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(card.title, style = MaterialTheme.typography.titleMedium)
-                        Text(card.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (card.showsSwitch) Switch(checked = state.notifications.forwarding, onCheckedChange = viewModel::setForwarding)
-                    // Already on: the tour's notifications step has nothing to do here.
-                    LaunchedEffect(card.actionLabel == null) { if (card.actionLabel == null) tour?.skipGroup(2) }
-                    card.actionLabel?.let { label ->
-                        Button(onClick = { tour?.done(TourTarget.TurnOnNotifications); askAccess() }, modifier = Modifier.tourTarget(TourTarget.TurnOnNotifications)) { Text(label) }
+    val content: @Composable (Modifier) -> Unit = { listModifier ->
+        LazyColumn(
+            modifier = listModifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (onBack == null) {
+                item { Text("Notifications", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp)) }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(card.title, style = MaterialTheme.typography.titleMedium)
+                            Text(card.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (card.showsSwitch) Switch(checked = state.notifications.forwarding, onCheckedChange = viewModel::setForwarding)
+                        // Already on: the tour's notifications step has nothing to do here.
+                        LaunchedEffect(card.actionLabel == null) { if (card.actionLabel == null) tour?.skipGroup(2) }
+                        card.actionLabel?.let { label ->
+                            Button(onClick = { tour?.done(TourTarget.TurnOnNotifications); askAccess() }, modifier = Modifier.tourTarget(TourTarget.TurnOnNotifications)) { Text(label) }
+                        }
                     }
                 }
             }
-        }
-        item {
-            Text("Apps", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp))
-        }
-        items(state.notifications.apps, key = { it.packageName }) { app ->
-            AppRow(app, NotificationsPresentation.appSubtitle(app, today)) { shown -> viewModel.setShown(app.packageName, shown) }
-        }
-        item {
-            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(NotificationsPresentation.FOOTNOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(NotificationsPresentation.OTP_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            item {
+                Text("Apps", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp))
+            }
+            items(state.notifications.apps, key = { it.packageName }) { app ->
+                AppRow(app, NotificationsPresentation.appSubtitle(app, today)) { shown -> viewModel.setShown(app.packageName, shown) }
+            }
+            item {
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(NotificationsPresentation.FOOTNOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(NotificationsPresentation.OTP_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
+    }
+
+    if (onBack != null) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Notifications") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                )
+            },
+        ) { innerPadding ->
+            content(Modifier.padding(innerPadding))
+        }
+    } else {
+        content(Modifier)
     }
 }
 

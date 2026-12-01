@@ -1,12 +1,16 @@
 import AppKit
+import CoreImage
 import CryptoKit
 import Foundation
 import MacDroidCore
 import RelayCore
 
-/// Renders and caches a portrait phone mockup PNG compositing either a cached external
-/// `jamesjingyi/mockup-device-frames` bezel or a thin titanium chassis frame with the phone's live wallpaper.
+/// Renders and caches a HiDPI portrait phone mockup PNG compositing an external
+/// `jamesjingyi/mockup-device-frames` bezel (or thin titanium frame) with an
+/// actively backlit, luminance-lifted live wallpaper so the display looks vivid and lit.
 public enum PhoneMockupCompositor {
+    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
     public static func defaultCacheDirectory() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
@@ -34,7 +38,7 @@ public enum PhoneMockupCompositor {
         }()
         let hasMockup = mockupLocalPath.map { fm.fileExists(atPath: $0) } ?? false
         let signature = [
-            "v2",
+            "v3",
             deviceId,
             slug,
             hasMockup ? (mockupLocalPath ?? "") : "fallback",
@@ -83,8 +87,8 @@ public enum PhoneMockupCompositor {
         primaryHex: String?,
         secondaryHex: String?
     ) -> Data? {
-        let width = 160
-        let height = 320
+        let width = 320
+        let height = 640
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: width,
@@ -115,10 +119,9 @@ public enum PhoneMockupCompositor {
         if let path = mockupLocalPath, let bezelImage = loadCGImage(at: path) {
             let bezelRect = aspectFitRect(
                 imageSize: CGSize(width: bezelImage.width, height: bezelImage.height),
-                in: canvas.insetBy(dx: 4, dy: 4)
+                in: canvas.insetBy(dx: 8, dy: 8)
             )
             if let transparentScreen = detectTransparentScreenAperture(in: bezelImage, bezelRect: bezelRect, slug: slug) {
-                // Modern frame PNGs have transparent screen interiors: draw wallpaper first, then composite hardware bezel over it.
                 drawWallpaper(
                     in: cg,
                     rect: transparentScreen.rect,
@@ -127,6 +130,7 @@ public enum PhoneMockupCompositor {
                     primaryHex: primaryHex,
                     secondaryHex: secondaryHex
                 )
+                drawActiveDisplayGloss(in: cg, rect: transparentScreen.rect, cornerRadius: transparentScreen.cornerRadius)
                 cg.interpolationQuality = .high
                 cg.draw(bezelImage, in: bezelRect)
             } else {
@@ -141,24 +145,126 @@ public enum PhoneMockupCompositor {
                     primaryHex: primaryHex,
                     secondaryHex: secondaryHex
                 )
+                drawActiveDisplayGloss(in: cg, rect: screenRect, cornerRadius: screenRadius)
                 drawScreenCameraPill(in: cg, screenRect: screenRect, slug: slug)
             }
         } else {
-            let chassisRect = CGRect(x: 10, y: 6, width: CGFloat(width - 20), height: CGFloat(height - 12))
+            let chassisRect = CGRect(x: 20, y: 12, width: CGFloat(width - 40), height: CGFloat(height - 24))
             drawFallbackChassis(in: cg, rect: chassisRect)
-            let screenRect = chassisRect.insetBy(dx: 5, dy: 6)
+            let screenRect = chassisRect.insetBy(dx: 10, dy: 12)
             drawWallpaper(
                 in: cg,
                 rect: screenRect,
-                cornerRadius: 18,
+                cornerRadius: 36,
                 wallpaperImagePath: wallpaperImagePath,
                 primaryHex: primaryHex,
                 secondaryHex: secondaryHex
             )
+            drawActiveDisplayGloss(in: cg, rect: screenRect, cornerRadius: 36)
             drawScreenCameraPill(in: cg, screenRect: screenRect, slug: slug)
         }
 
         return rep.representation(using: .png, properties: [:])
+    }
+
+    /// Boosts exposure and saturation on dark wallpapers so the phone display looks brightly backlit like an active OLED panel.
+    static func brightenForActiveDisplay(_ image: CGImage) -> CGImage {
+        let luma = averageLuminance(of: image)
+        // Adaptive EV lift: dark wallpapers (~0.18 luma) receive ~+0.9 EV lift; bright ones get subtle crispness.
+        let exposureBoost: Double
+        let brightnessLift: Double
+        if luma < 0.28 {
+            exposureBoost = 0.95
+            brightnessLift = 0.08
+        } else if luma < 0.48 {
+            exposureBoost = 0.55
+            brightnessLift = 0.05
+        } else {
+            exposureBoost = 0.22
+            brightnessLift = 0.02
+        }
+
+        let inputCI = CIImage(cgImage: image)
+        guard let exposureFilter = CIFilter(name: "CIExposureAdjust") else { return image }
+        exposureFilter.setValue(inputCI, forKey: kCIInputImageKey)
+        exposureFilter.setValue(exposureBoost, forKey: kCIInputEVKey)
+        guard let exposed = exposureFilter.outputImage else { return image }
+
+        guard let colorFilter = CIFilter(name: "CIColorControls") else {
+            return ciContext.createCGImage(exposed, from: inputCI.extent) ?? image
+        }
+        colorFilter.setValue(exposed, forKey: kCIInputImageKey)
+        colorFilter.setValue(1.24, forKey: kCIInputSaturationKey)
+        colorFilter.setValue(1.08, forKey: kCIInputContrastKey)
+        colorFilter.setValue(brightnessLift, forKey: kCIInputBrightnessKey)
+
+        guard let finalCI = colorFilter.outputImage,
+              let outCG = ciContext.createCGImage(finalCI, from: inputCI.extent) else {
+            return image
+        }
+        return outCG
+    }
+
+    private static func averageLuminance(of image: CGImage) -> Double {
+        let sampleW = 24
+        let sampleH = 24
+        var pixels = [UInt8](repeating: 0, count: sampleW * sampleH * 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: sampleW,
+            height: sampleH,
+            bitsPerComponent: 8,
+            bytesPerRow: sampleW * 4,
+            space: space,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return 0.5
+        }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
+        var sum = 0.0
+        for idx in stride(from: 0, to: pixels.count, by: 4) {
+            let r = Double(pixels[idx]) / 255.0
+            let g = Double(pixels[idx + 1]) / 255.0
+            let b = Double(pixels[idx + 2]) / 255.0
+            sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        return sum / Double(sampleW * sampleH)
+    }
+
+    private static func drawActiveDisplayGloss(in cg: CGContext, rect: CGRect, cornerRadius: CGFloat) {
+        let clipPath = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        cg.saveGState()
+        cg.addPath(clipPath)
+        cg.clip()
+
+        let space = CGColorSpaceCreateDeviceRGB()
+        if let gradient = CGGradient(
+            colorsSpace: space,
+            colors: [
+                NSColor(white: 1.0, alpha: 0.14).cgColor,
+                NSColor(white: 1.0, alpha: 0.03).cgColor,
+                NSColor(white: 1.0, alpha: 0.0).cgColor,
+            ] as CFArray,
+            locations: [0.0, 0.45, 1.0]
+        ) {
+            cg.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: rect.minX, y: rect.maxY),
+                end: CGPoint(x: rect.maxX, y: rect.minY),
+                options: []
+            )
+        }
+        cg.restoreGState()
+
+        // Crisp illuminated edge inside bezel so screen boundaries always separate cleanly from dark Dock chrome.
+        cg.saveGState()
+        cg.addPath(clipPath)
+        cg.setStrokeColor(NSColor(white: 1.0, alpha: 0.22).cgColor)
+        cg.setLineWidth(1.5)
+        cg.strokePath()
+        cg.restoreGState()
     }
 
     private static func detectTransparentScreenAperture(
@@ -202,7 +308,6 @@ public enum PhoneMockupCompositor {
         let holeW = right - left + 1
         guard holeW >= w / 3 else { return nil }
 
-        // Scan vertically off-center so Dynamic Island or punch-hole camera doesn't stop the scan prematurely.
         let sampleX1 = left + holeW / 4
         let sampleX2 = right - holeW / 4
         var top = cy
@@ -213,11 +318,10 @@ public enum PhoneMockupCompositor {
         let holeH = bot - top + 1
         guard holeH >= h / 2 else { return nil }
 
-        // Slight 1px bleed under inner bezel edge prevents hairline seams around curved OLED corners.
-        let nx = CGFloat(max(0, left - 2)) / CGFloat(w)
-        let nw = CGFloat(min(w - max(0, left - 2), holeW + 4)) / CGFloat(w)
-        let nyBottom = CGFloat(max(0, h - 1 - bot - 2)) / CGFloat(h)
-        let nh = CGFloat(min(h, holeH + 4)) / CGFloat(h)
+        let nx = CGFloat(max(0, left - 3)) / CGFloat(w)
+        let nw = CGFloat(min(w - max(0, left - 3), holeW + 6)) / CGFloat(w)
+        let nyBottom = CGFloat(max(0, h - 1 - bot - 3)) / CGFloat(h)
+        let nh = CGFloat(min(h, holeH + 6)) / CGFloat(h)
 
         let rect = CGRect(
             x: bezelRect.minX + bezelRect.width * nx,
@@ -225,20 +329,20 @@ public enum PhoneMockupCompositor {
             width: bezelRect.width * nw,
             height: bezelRect.height * nh
         )
-        let cornerRadius: CGFloat = slug.hasPrefix("ipad") || slug.hasPrefix("galaxy-tab") || slug.contains("tablet") ? 10 : 18
+        let cornerRadius: CGFloat = slug.hasPrefix("ipad") || slug.hasPrefix("galaxy-tab") || slug.contains("tablet") ? 18 : 34
         return (rect, cornerRadius)
     }
 
     private static func drawFallbackChassis(in cg: CGContext, rect: CGRect) {
-        let outerPath = CGPath(roundedRect: rect, cornerWidth: 24, cornerHeight: 24, transform: nil)
+        let outerPath = CGPath(roundedRect: rect, cornerWidth: 44, cornerHeight: 44, transform: nil)
         cg.saveGState()
         cg.addPath(outerPath)
-        cg.setFillColor(NSColor(srgbRed: 0.10, green: 0.11, blue: 0.13, alpha: 1.0).cgColor)
+        cg.setFillColor(NSColor(srgbRed: 0.14, green: 0.15, blue: 0.18, alpha: 1.0).cgColor)
         cg.fillPath()
 
         cg.addPath(outerPath)
-        cg.setStrokeColor(NSColor(white: 1.0, alpha: 0.24).cgColor)
-        cg.setLineWidth(2.0)
+        cg.setStrokeColor(NSColor(white: 1.0, alpha: 0.34).cgColor)
+        cg.setLineWidth(3.0)
         cg.strokePath()
         cg.restoreGState()
     }
@@ -256,7 +360,8 @@ public enum PhoneMockupCompositor {
         cg.addPath(clipPath)
         cg.clip()
 
-        if let path = wallpaperImagePath, let wpImage = loadCGImage(at: path) {
+        if let path = wallpaperImagePath, let rawImage = loadCGImage(at: path) {
+            let wpImage = brightenForActiveDisplay(rawImage)
             let drawRect = aspectFillRect(
                 imageSize: CGSize(width: wpImage.width, height: wpImage.height),
                 in: rect
@@ -264,8 +369,8 @@ public enum PhoneMockupCompositor {
             cg.interpolationQuality = .high
             cg.draw(wpImage, in: drawRect)
         } else {
-            let topColor = colorFromHex(primaryHex) ?? NSColor(srgbRed: 0.24, green: 0.36, blue: 0.78, alpha: 1.0)
-            let bottomColor = colorFromHex(secondaryHex) ?? NSColor(srgbRed: 0.09, green: 0.14, blue: 0.32, alpha: 1.0)
+            let topColor = colorFromHex(primaryHex) ?? NSColor(srgbRed: 0.28, green: 0.48, blue: 0.94, alpha: 1.0)
+            let bottomColor = colorFromHex(secondaryHex) ?? NSColor(srgbRed: 0.12, green: 0.20, blue: 0.45, alpha: 1.0)
             let space = CGColorSpaceCreateDeviceRGB()
             if let gradient = CGGradient(
                 colorsSpace: space,
@@ -284,7 +389,7 @@ public enum PhoneMockupCompositor {
             }
 
             let glowRect = CGRect(x: rect.midX - rect.width * 0.45, y: rect.midY, width: rect.width * 0.9, height: rect.width * 0.9)
-            cg.setFillColor(NSColor(white: 1.0, alpha: 0.16).cgColor)
+            cg.setFillColor(NSColor(white: 1.0, alpha: 0.24).cgColor)
             cg.fillEllipse(in: glowRect)
         }
 
@@ -296,10 +401,10 @@ public enum PhoneMockupCompositor {
         cg.saveGState()
         if slug.hasPrefix("iphone") && !slug.contains("duo") {
             let pillWidth = screenRect.width * 0.28
-            let pillHeight: CGFloat = 6
+            let pillHeight: CGFloat = 12
             let pillRect = CGRect(
                 x: screenRect.midX - pillWidth / 2,
-                y: screenRect.maxY - pillHeight - 5,
+                y: screenRect.maxY - pillHeight - 10,
                 width: pillWidth,
                 height: pillHeight
             )
@@ -308,10 +413,10 @@ public enum PhoneMockupCompositor {
             cg.setFillColor(NSColor(white: 0.04, alpha: 0.94).cgColor)
             cg.fillPath()
         } else {
-            let dotSize: CGFloat = 5.5
+            let dotSize: CGFloat = 11
             let dotRect = CGRect(
                 x: screenRect.midX - dotSize / 2,
-                y: screenRect.maxY - dotSize - 5,
+                y: screenRect.maxY - dotSize - 10,
                 width: dotSize,
                 height: dotSize
             )
@@ -330,7 +435,7 @@ public enum PhoneMockupCompositor {
             width: bezelRect.width * (1 - insetX * 2),
             height: bezelRect.height * (1 - insetY * 2)
         )
-        return (rect, 16)
+        return (rect, 32)
     }
 
     private static func loadCGImage(at path: String) -> CGImage? {

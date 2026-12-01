@@ -109,6 +109,7 @@ class AppGraph(private val context: Context) {
     val sftpPrefs = SftpPrefs(context)
     val sftpServer = ScopedSftpServer(context, sftpPrefs, connectionManager, appScope).also { it.startBridge() }
     val wirelessDebugManager = WirelessDebugManager(context, connectionManager, appScope).also { it.start() }
+    val macFilesBridge = dev.macdroid.app.platform.files.MacFilesBridge(connectionManager, appScope).also { it.start() }
 
     fun pairingClient() = PairingClient(identity, httpClient)
 }

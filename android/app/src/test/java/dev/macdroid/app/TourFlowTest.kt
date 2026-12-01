@@ -37,7 +37,7 @@ class TourFlowTest {
         val t = fresh().apply { finishConnect() }
         assertEquals(TourTarget.Send, t.current?.target)
         t.skipStep()
-        assertEquals(TourTarget.NotificationsTab, t.current?.target)
+        assertEquals(TourTarget.SettingsTab, t.current?.target)
     }
 
     @Test fun deniedSystemPromptKeepsTheStepWithRetry() {
@@ -83,7 +83,7 @@ class TourFlowTest {
     @Test fun aGroupAlreadyDoneSkipsItself() {
         val t = TourFlow(TourPrefs.State(index = 5, finished = false))
         t.skipGroup(3)
-        assertEquals(TourTarget.NotificationsTab, t.current?.target)
+        assertEquals(TourTarget.SettingsTab, t.current?.target)
         t.skipGroup(2)
         assertEquals(TourTarget.ClipboardTab, t.current?.target)
     }
@@ -131,7 +131,7 @@ class TourFlowTest {
     // Final review I4: "Not now" on a disclosure sheet skips that step instead of leaving its bubble behind.
     @Test fun notNowOnASheetSkipsTheStep() {
         val t = fresh().apply { finishConnect(); skipStep() }
-        t.done(TourTarget.NotificationsTab); t.done(TourTarget.TurnOnNotifications)
+        t.done(TourTarget.SettingsTab); t.done(TourTarget.TurnOnNotifications)
         assertEquals(TourTarget.NotificationsAgree, t.current?.target)
         t.declined(TourTarget.NotificationsAgree)
         assertEquals(TourTarget.ClipboardTab, t.current?.target)

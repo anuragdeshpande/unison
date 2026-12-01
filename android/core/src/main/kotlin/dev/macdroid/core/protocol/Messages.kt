@@ -148,10 +148,11 @@ object Features {
     const val SFTP = "sftp"
     const val WEBCAM = "webcam"
     const val WIRELESS_DEBUG = "wireless_debug"
+    const val MAC_FILES = "macFiles"
     /** What this app implements. */
     val SUPPORTED: List<String> = listOf(
         FILES, NOTIFICATIONS, CLIPBOARD, RING, LINKS, MEDIA, PHOTOS, MIRROR, CONTROL, CALLS,
-        CAMERA_CAPTURE, WALLPAPER, SFTP, WEBCAM, WIRELESS_DEBUG,
+        CAMERA_CAPTURE, WALLPAPER, SFTP, WEBCAM, WIRELESS_DEBUG, MAC_FILES,
     )
 }
 
@@ -366,6 +367,35 @@ data class NotificationErrorBody(val key: String, val reason: NotificationErrorR
 
 @Serializable data class AdbPairCodeBody(val ip: String, val pairingPort: Int, val code: String)
 
+@Serializable data class MacSharedRootBody(
+    val id: String,
+    val name: String,
+    val path: String,
+    val mode: String,
+)
+
+@Serializable data class MacSharedRootsBody(val roots: List<MacSharedRootBody>)
+
+@Serializable data class MacFilesListRequestBody(val rootId: String, val path: String)
+
+@Serializable data class MacFileEntryBody(
+    val name: String,
+    val isDirectory: Boolean,
+    val size: Long,
+)
+
+@Serializable data class MacFilesEntriesBody(
+    val rootId: String,
+    val path: String,
+    val mode: String,
+    val entries: List<MacFileEntryBody>,
+    val error: String? = null,
+)
+
+@Serializable data class MacFilesPullRequestBody(val rootId: String, val path: String)
+
+@Serializable data class MacFilesUploadTargetBody(val rootId: String, val path: String? = null)
+
 sealed interface Message {
     data class Hello(val body: HelloBody) : Message
     data class DeviceStatus(val body: DeviceStatusBody) : Message
@@ -431,6 +461,12 @@ sealed interface Message {
     data object AdbRefresh : Message
     data object AdbOpenSetup : Message
     data class AdbPairCode(val body: AdbPairCodeBody) : Message
+    data object MacFilesRootsGet : Message
+    data class MacFilesRootsList(val body: MacSharedRootsBody) : Message
+    data class MacFilesList(val body: MacFilesListRequestBody) : Message
+    data class MacFilesEntries(val body: MacFilesEntriesBody) : Message
+    data class MacFilesPull(val body: MacFilesPullRequestBody) : Message
+    data class MacFilesUploadTarget(val body: MacFilesUploadTargetBody) : Message
     /** A type this version doesn't understand; decoded so callers can ignore it, never encoded. */
     data class Unknown(val type: String) : Message
 }

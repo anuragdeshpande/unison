@@ -89,6 +89,32 @@ enum RelayCLI {
                 } else {
                     print("Queued \(result.fileCount) file(s) (\(result.totalBytes) bytes) across \(result.queuedByDevice.count) phone(s).")
                 }
+            case .macSharesList(let stateDir, let json):
+                let shares = RelayCLISettingsHelper.loadMacShares(in: stateDir)
+                if json {
+                    try printJSON(shares)
+                } else if shares.isEmpty {
+                    print("No Mac folders shared with phone.")
+                } else {
+                    for s in shares {
+                        print("[\(s.accessMode.rawValue)] \(s.displayName) -> \(s.path) (\(s.id))")
+                    }
+                }
+            case .macSharesAdd(let path, let mode, let stateDir, let json):
+                let shares = try await RelayCLISettingsHelper.addMacShare(path: path, mode: mode, in: stateDir)
+                if json { try printJSON(shares) } else { print("Shared '\(path)' (\(mode.rawValue)).") }
+            case .macSharesSetMode(let idOrPath, let mode, let stateDir, let json):
+                let shares = try await RelayCLISettingsHelper.setMacShareMode(idOrPath: idOrPath, mode: mode, in: stateDir)
+                if json { try printJSON(shares) } else { print("Updated '\(idOrPath)' to \(mode.rawValue).") }
+            case .macSharesRemove(let idOrPath, let stateDir, let json):
+                let shares = try await RelayCLISettingsHelper.removeMacShare(idOrPath: idOrPath, in: stateDir)
+                if json { try printJSON(shares) } else { print("Removed '\(idOrPath)'.") }
+            case .photoCacheTTLGet(let stateDir, let json):
+                let ttl = RelayCLISettingsHelper.getPhotoCacheTTL(in: stateDir)
+                if json { try printJSON(["photoCacheTTLMinutes": ttl]) } else { print("\(ttl) minutes") }
+            case .photoCacheTTLSet(let minutes, let stateDir, let json):
+                try RelayCLISettingsHelper.setPhotoCacheTTL(minutes, in: stateDir)
+                if json { try printJSON(["photoCacheTTLMinutes": minutes]) } else { print("Photo cache TTL set to \(minutes) minutes.") }
             case .command(let command, let stateDir, let json):
                 let client = try RelayControlClient.fromStateDirectory(stateDir)
                 let response = try await client.execute(command)

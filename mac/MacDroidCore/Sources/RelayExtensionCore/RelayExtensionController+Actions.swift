@@ -173,6 +173,29 @@ extension RelayExtensionController {
             return
         }
 
+        if actionId == "relay.photos.cache_ttl" {
+            if let ttl = intValue(value), ttl > 0 {
+                settingsStore.update { $0.photoCacheTTLMinutes = ttl }
+                touchPhotoCacheActivity()
+                settingsStatusNotice = "Photo cache duration set to \(ttl)m."
+            }
+            return
+        }
+
+        if actionId == "relay.mac_shares.add_read" {
+            if let path = stringValue(value) {
+                await addMacSharedFolder(path: path, mode: .readOnly)
+            }
+            return
+        }
+
+        if actionId == "relay.mac_shares.add_write" {
+            if let path = stringValue(value) {
+                await addMacSharedFolder(path: path, mode: .writeOnly)
+            }
+            return
+        }
+
         try await mutateActivePolicy { policy in
             switch actionId {
             case "relay.files.receive_folder":
@@ -260,6 +283,22 @@ extension RelayExtensionController {
             if let target = try await resolvedTarget() {
                 _ = try? await engine.execute(.muteNotificationApp(deviceId: target, packageName: pkg, muted: false))
             }
+            return
+        }
+        if actionId == "relay.photos.cache_clear" {
+            await clearPhotoCacheNow()
+            settingsStatusNotice = "Photo cache cleared."
+            return
+        }
+        if actionId.hasPrefix("relay.mac_shares.toggle.") {
+            let shareId = String(actionId.dropFirst("relay.mac_shares.toggle.".count))
+            await toggleMacSharedFolderMode(id: shareId)
+            return
+        }
+        if actionId.hasPrefix("relay.mac_shares.remove.") {
+            let shareId = String(actionId.dropFirst("relay.mac_shares.remove.".count))
+            await removeMacSharedFolder(id: shareId)
+            return
         }
     }
 
@@ -295,6 +334,78 @@ extension RelayExtensionController {
     private func resolvedTarget() async throws -> String? {
         let devices = await engine.currentSnapshots()
         return resolvedTargetId(from: settingsStore.current, devices: devices)
+    }
+
+    private func addMacSharedFolder(path: String, mode: MacFolderAccessMode) async {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let normalized = URL(fileURLWithPath: trimmed).standardizedFileURL.path(percentEncoded: false)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: normalized, isDirectory: &isDir), isDir.boolValue else {
+            settingsStatusNotice = "Selected path is not a folder."
+            return
+        }
+        let name = URL(fileURLWithPath: normalized).lastPathComponent
+        let updated = settingsStore.update { persistent in
+            if let idx = persistent.macSharedFolders.firstIndex(where: { $0.path == normalized }) {
+                let existing = persistent.macSharedFolders[idx]
+                persistent.macSharedFolders[idx] = MacSharedFolder(
+                    id: existing.id,
+                    path: normalized,
+                    displayName: existing.displayName,
+                    accessMode: mode
+                )
+            } else {
+                persistent.macSharedFolders.append(
+                    MacSharedFolder(
+                        id: UUID().uuidString.lowercased(),
+                        path: normalized,
+                        displayName: name.isEmpty ? "Folder" : name,
+                        accessMode: mode
+                    )
+                )
+            }
+        }
+        await syncMacSharedFolders(updated.macSharedFolders)
+        settingsStatusNotice = "Shared '\(name)' as \(mode == .writeOnly ? "Write-Only" : "Read-Only")."
+    }
+
+    private func toggleMacSharedFolderMode(id: String) async {
+        var toggledName: String?
+        var newMode: MacFolderAccessMode?
+        let updated = settingsStore.update { persistent in
+            guard let idx = persistent.macSharedFolders.firstIndex(where: { $0.id == id }) else { return }
+            let current = persistent.macSharedFolders[idx]
+            let nextMode: MacFolderAccessMode = (current.accessMode == .readOnly) ? .writeOnly : .readOnly
+            toggledName = current.displayName
+            newMode = nextMode
+            persistent.macSharedFolders[idx] = MacSharedFolder(
+                id: current.id,
+                path: current.path,
+                displayName: current.displayName,
+                accessMode: nextMode
+            )
+        }
+        guard let toggledName, let newMode else { return }
+        await syncMacSharedFolders(updated.macSharedFolders)
+        settingsStatusNotice = "'\(toggledName)' is now \(newMode == .writeOnly ? "Write-Only" : "Read-Only")."
+    }
+
+    private func removeMacSharedFolder(id: String) async {
+        var removedName: String?
+        let updated = settingsStore.update { persistent in
+            if let idx = persistent.macSharedFolders.firstIndex(where: { $0.id == id }) {
+                removedName = persistent.macSharedFolders[idx].displayName
+                persistent.macSharedFolders.remove(at: idx)
+            }
+        }
+        guard let removedName else { return }
+        await syncMacSharedFolders(updated.macSharedFolders)
+        settingsStatusNotice = "Stopped sharing '\(removedName)'."
+    }
+
+    private func syncMacSharedFolders(_ folders: [MacSharedFolder]) async {
+        _ = try? await engine.execute(.setMacSharedFolders(folders: folders))
     }
 
     private func boolValue(_ value: Any?) -> Bool? {

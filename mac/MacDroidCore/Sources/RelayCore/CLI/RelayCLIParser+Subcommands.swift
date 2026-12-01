@@ -286,4 +286,66 @@ extension RelayCLIParser {
             throw RelayCLIError.invalidArguments("Usage: relay adb status | setup | pair | connect")
         }
     }
+
+    static func parseMacShares(_ args: [String], stateDir: URL, json: Bool) throws -> RelayCLIOperation {
+        switch args.first {
+        case "list", nil:
+            return .macSharesList(stateDir: stateDir, json: json)
+        case "add":
+            guard args.count >= 2 else {
+                throw RelayCLIError.invalidArguments("Usage: relay mac-shares add <path> [--mode read-only|write-only]")
+            }
+            let path = args[1]
+            var mode: MacFolderAccessMode = .readOnly
+            var i = 2
+            while i < args.count {
+                if args[i] == "--mode", i + 1 < args.count {
+                    mode = try parseFolderAccessMode(args[i + 1])
+                    i += 2
+                } else {
+                    throw RelayCLIError.invalidArguments("Unknown flag '\(args[i])'")
+                }
+            }
+            return .macSharesAdd(path: path, mode: mode, stateDir: stateDir, json: json)
+        case "set-mode":
+            guard args.count >= 3 else {
+                throw RelayCLIError.invalidArguments("Usage: relay mac-shares set-mode <id|path> <read-only|write-only>")
+            }
+            let mode = try parseFolderAccessMode(args[2])
+            return .macSharesSetMode(idOrPath: args[1], mode: mode, stateDir: stateDir, json: json)
+        case "remove":
+            guard args.count >= 2 else {
+                throw RelayCLIError.invalidArguments("Usage: relay mac-shares remove <id|path>")
+            }
+            return .macSharesRemove(idOrPath: args[1], stateDir: stateDir, json: json)
+        default:
+            throw RelayCLIError.invalidArguments("Usage: relay mac-shares list | add | set-mode | remove")
+        }
+    }
+
+    static func parseSettings(_ args: [String], stateDir: URL, json: Bool) throws -> RelayCLIOperation {
+        switch args.first {
+        case "photo-cache-ttl":
+            if args.count == 1 {
+                return .photoCacheTTLGet(stateDir: stateDir, json: json)
+            }
+            guard args.count == 2, let minutes = Int(args[1]), minutes >= 1 else {
+                throw RelayCLIError.invalidArguments("Usage: relay settings photo-cache-ttl [minutes]")
+            }
+            return .photoCacheTTLSet(minutes: minutes, stateDir: stateDir, json: json)
+        default:
+            throw RelayCLIError.invalidArguments("Usage: relay settings photo-cache-ttl [minutes]")
+        }
+    }
+
+    private static func parseFolderAccessMode(_ raw: String) throws -> MacFolderAccessMode {
+        switch raw.lowercased() {
+        case "read", "read-only", "readonly", "ro":
+            return .readOnly
+        case "write", "write-only", "writeonly", "wo":
+            return .writeOnly
+        default:
+            throw RelayCLIError.invalidArguments("Invalid access mode '\(raw)'. Expected 'read-only' or 'write-only'.")
+        }
+    }
 }

@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import dev.macdroid.core.connection.ConnectionManager
 import dev.macdroid.core.connection.ConnectionState
+import dev.macdroid.core.debug.WirelessDebugRules
 import dev.macdroid.core.protocol.AdbStatusBody
 import dev.macdroid.core.protocol.Message
 import java.net.Inet4Address
@@ -67,15 +68,26 @@ class WirelessDebugManager(
 
     private fun inspectSystemSettings(): AdbStatusBody {
         val resolver = context.contentResolver
-        val devEnabled = Settings.Global.getInt(resolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        val devGlobal = runCatching {
+            Settings.Global.getInt(resolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        @Suppress("DEPRECATION")
+        val devSecure = runCatching {
+            Settings.Secure.getInt(resolver, Settings.Secure.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        val adbEnabled = runCatching {
+            Settings.Global.getInt(resolver, Settings.Global.ADB_ENABLED, 0) == 1
+        }.getOrDefault(false)
         val adbWifi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching { Settings.Global.getInt(resolver, "adb_wifi_enabled", 0) == 1 }.getOrDefault(false)
         } else {
             false
         }
-        return AdbStatusBody(
-            developerOptionsEnabled = devEnabled,
-            wirelessDebugEnabled = adbWifi,
+        return WirelessDebugRules.resolveEffectiveStatus(
+            rawDevGlobal = devGlobal,
+            rawDevSecure = devSecure,
+            rawAdbEnabled = adbEnabled,
+            rawAdbWifi = adbWifi,
             ip = resolveWifiIpv4(),
             connectPort = connectPort,
             pairingPort = pairingPort,

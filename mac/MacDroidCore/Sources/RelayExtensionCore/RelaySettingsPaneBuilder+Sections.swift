@@ -47,36 +47,122 @@ extension RelaySettingsPaneBuilder {
         if let path = policy.receiveFolderPath, !path.isEmpty {
             folderNode["path"] = path
         }
+
+        var children: [[String: Any]] = [
+            folderNode,
+            [
+                "type": "toggle",
+                "id": "relay_files_ask",
+                "label": "Ask Where to Save Each Time",
+                "is_on": policy.askEachTime,
+                "action_id": "relay.files.ask_each_time",
+            ],
+            [
+                "type": "toggle",
+                "id": "relay_files_finder_action",
+                "label": "Finder Quick Action (Send to Phone)",
+                "subtitle": "Install 'Send to Phone with Relay' into Finder's Quick Actions menu",
+                "is_on": snapshot.finderQuickActionInstalled,
+                "action_id": "relay.files.finder_quick_action",
+            ],
+            [
+                "type": "toggle",
+                "id": "relay_files_finder_capture_action",
+                "label": "Finder Quick Action (Capture Photo from Phone)",
+                "subtitle": "Install 'Capture Photo from Phone with Relay' into Finder to snap photos directly into any folder",
+                "is_on": snapshot.finderCaptureQuickActionInstalled,
+                "action_id": "relay.files.finder_capture_action",
+            ],
+            [
+                "type": "segmented_control",
+                "id": "relay_photos_cache_ttl",
+                "label": "Photo Cache Duration",
+                "selected_id": "\(snapshot.photoCacheTTLMinutes)",
+                "options": [
+                    ["id": "15", "label": "15m"],
+                    ["id": "30", "label": "30m"],
+                    ["id": "60", "label": "60m"],
+                    ["id": "120", "label": "120m"],
+                ],
+                "action_id": "relay.photos.cache_ttl",
+            ],
+            [
+                "type": "button",
+                "id": "relay_photos_cache_clear",
+                "title": "Clear Photo Cache Now",
+                "icon": "trash",
+                "action_id": "relay.photos.cache_clear",
+                "style": "secondary",
+            ],
+            ["type": "divider", "id": "relay_mac_shares_div", "style": "centered_partial"],
+            [
+                "type": "file_picker",
+                "id": "relay_mac_shares_add_read",
+                "label": "Share Folder with Phone (Read-Only)",
+                "subtitle": "Default safe access — phone can browse & pull files",
+                "placeholder": "Choose a folder to share Read-Only…",
+                "action_id": "relay.mac_shares.add_read",
+                "allowed_extensions": [String](),
+                "select_directories": true,
+            ],
+            [
+                "type": "file_picker",
+                "id": "relay_mac_shares_add_write",
+                "label": "Share Folder with Phone (Write-Only)",
+                "subtitle": "Phone can upload items into this folder",
+                "placeholder": "Choose a folder to share Write-Only…",
+                "action_id": "relay.mac_shares.add_write",
+                "allowed_extensions": [String](),
+                "select_directories": true,
+            ],
+        ]
+
+        if snapshot.macSharedFolders.isEmpty {
+            children.append([
+                "type": "callout",
+                "id": "relay_mac_shares_empty",
+                "message": "No Mac folders are shared with your phone yet.",
+                "icon": "folder.badge.person.crop",
+                "tone": "neutral",
+            ])
+        } else {
+            for share in snapshot.macSharedFolders {
+                let isWrite = (share.accessMode == .writeOnly)
+                children.append([
+                    "type": "list_row",
+                    "id": "relay_mac_share_\(share.id)",
+                    "title": share.displayName,
+                    "subtitle": share.path,
+                    "icon": "folder.fill",
+                    "badge_text": isWrite ? "Write-Only" : "Read-Only",
+                    "tint_color": isWrite ? "#FF9F0A" : "#0A84FF",
+                    "leading": [[String: Any]](),
+                    "trailing": [
+                        [
+                            "type": "button",
+                            "id": "relay_mac_share_toggle_\(share.id)",
+                            "title": isWrite ? "Set Read-Only" : "Set Write-Only",
+                            "action_id": "relay.mac_shares.toggle.\(share.id)",
+                            "style": "secondary",
+                        ],
+                        [
+                            "type": "button",
+                            "id": "relay_mac_share_remove_\(share.id)",
+                            "title": "Remove",
+                            "icon": "trash",
+                            "action_id": "relay.mac_shares.remove.\(share.id)",
+                            "style": "destructive",
+                        ],
+                    ],
+                ])
+            }
+        }
+
         return [
             "type": "section",
             "id": "section_relay_files",
             "title": "Files",
-            "children": [
-                folderNode,
-                [
-                    "type": "toggle",
-                    "id": "relay_files_ask",
-                    "label": "Ask Where to Save Each Time",
-                    "is_on": policy.askEachTime,
-                    "action_id": "relay.files.ask_each_time",
-                ],
-                [
-                    "type": "toggle",
-                    "id": "relay_files_finder_action",
-                    "label": "Finder Quick Action (Send to Phone)",
-                    "subtitle": "Install 'Send to Phone with Relay' into Finder's Quick Actions menu",
-                    "is_on": snapshot.finderQuickActionInstalled,
-                    "action_id": "relay.files.finder_quick_action",
-                ],
-                [
-                    "type": "toggle",
-                    "id": "relay_files_finder_capture_action",
-                    "label": "Finder Quick Action (Capture Photo from Phone)",
-                    "subtitle": "Install 'Capture Photo from Phone with Relay' into Finder to snap photos directly into any folder",
-                    "is_on": snapshot.finderCaptureQuickActionInstalled,
-                    "action_id": "relay.files.finder_capture_action",
-                ],
-            ],
+            "children": children,
         ]
     }
 

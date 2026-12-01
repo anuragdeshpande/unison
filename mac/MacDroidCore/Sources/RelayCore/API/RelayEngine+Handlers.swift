@@ -71,7 +71,7 @@ extension RelayEngine {
 
         case .capturePhoto, .cancelPhotoCapture, .getExtensionsState, .getWallpaper,
              .setSftpEnabled, .startWebcam, .stopWebcam, .configureWebcam,
-             .refreshAdb, .openAdbSetup, .pairAdb:
+             .refreshAdb, .openAdbSetup, .pairAdb, .setMacSharedFolders:
             return try await executeV2ExtensionCommand(command)
         }
     }

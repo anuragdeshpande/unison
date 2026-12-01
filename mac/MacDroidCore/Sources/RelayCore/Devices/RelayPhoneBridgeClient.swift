@@ -71,6 +71,7 @@ public actor RelayPhoneBridgeClient {
     private var sftp: SftpStatus?
     private var webcam = WebcamState(active: false)
     private var adb: AdbStatus?
+    private var macSharedFolders: [MacSharedFolder] = []
     private var captures: [String: RelayCaptureSession] = [:]
     private var tasks: [Task<Void, Never>] = []
 
@@ -96,6 +97,14 @@ public actor RelayPhoneBridgeClient {
         tasks.append(Task { [weak self] in
             for await message in messages {
                 await self?.handle(message)
+            }
+        })
+        let statuses = hub.statusUpdates
+        tasks.append(Task { [weak self] in
+            for await status in statuses {
+                if case .connected = status {
+                    await self?.pushMacSharedRoots()
+                }
             }
         })
         let transferEvents = transfers.events
@@ -168,6 +177,16 @@ public actor RelayPhoneBridgeClient {
 
     public func setSftpEnabled(_ enable: Bool) async {
         try? await send(.sftpControl(SftpControl(enable: enable)))
+    }
+
+    public func setMacSharedFolders(_ folders: [MacSharedFolder]) async {
+        macSharedFolders = folders
+        await pushMacSharedRoots()
+    }
+
+    public func pushMacSharedRoots() async {
+        let roots = MacSharedFilesPolicy.protocolRoots(from: macSharedFolders)
+        try? await send(.macFilesRootsList(MacSharedRoots(roots: roots)))
     }
 
     public func startWebcam(lens: CameraLens? = .back, width: Int = 1280, height: Int = 720, fps: Int = 30) async {
@@ -269,6 +288,34 @@ public actor RelayPhoneBridgeClient {
             )
             await refreshAdbStatus()
             onStateChange()
+
+        case .macFilesRootsGet:
+            await pushMacSharedRoots()
+
+        case .macFilesList(let req):
+            let response = MacSharedFilesPolicy.listEntries(
+                rootId: req.rootId,
+                relativePath: req.path,
+                folders: macSharedFolders
+            )
+            try? await send(.macFilesEntries(response))
+
+        case .macFilesPull(let req):
+            if let url = MacSharedFilesPolicy.resolvePullFileURL(
+                rootId: req.rootId,
+                relativePath: req.path,
+                folders: macSharedFolders
+            ) {
+                _ = await transfers.send(files: [url])
+            }
+
+        case .macFilesUploadTarget(let target):
+            let destURL = MacSharedFilesPolicy.resolveWriteTargetURL(
+                rootId: target.rootId,
+                relativePath: target.path,
+                folders: macSharedFolders
+            )
+            await transfers.setPendingSharedUploadFolder(destURL)
 
         default:
             break
