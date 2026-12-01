@@ -1,14 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status-bar icon: crisp Archipelago dual Dynamic Island silhouette. -->
+<!-- Status-bar icon matching ArchipelagoMenuBarIconView (two staggered pill + dot rows). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="100"
-    android:viewportHeight="100">
+    android:viewportWidth="18"
+    android:viewportHeight="18">
+    <!-- Top row: wide pill + satellite dot -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M22,38 H56 A12,12 0 0,1 56,62 H22 A12,12 0 0,1 22,38 Z" />
+        android:pathData="M2.9,3.8 H8.9 A2.1,2.1 0 0,1 8.9,8.0 H2.9 A2.1,2.1 0 0,1 2.9,3.8 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M74,38 H78 A12,12 0 0,1 78,62 H74 A12,12 0 0,1 74,38 Z" />
+        android:pathData="M13.0,5.9 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0 Z" />
+    <!-- Bottom row: satellite dot + wide pill -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M0.8,12.1 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9.1,10.0 H15.1 A2.1,2.1 0 0,1 15.1,14.2 H9.1 A2.1,2.1 0 0,1 9.1,10.0 Z" />
 </vector>

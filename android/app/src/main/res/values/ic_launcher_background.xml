@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Obsidian dark backdrop matching the Archipelago macOS app icon. -->
-    <color name="ic_launcher_background">#14171D</color>
+    <color name="ic_launcher_background">#0A1429</color>
 </resources>

@@ -25,23 +25,23 @@ fun MacDroidTheme(content: @Composable () -> Unit) {
 }
 
 private val FallbackLight = lightColorScheme(
-    primary = Color(0xFF8B5000),
+    primary = Color(0xFF0A6699),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFDCBD),
-    onPrimaryContainer = Color(0xFF2C1600),
-    surface = Color(0xFFFFF8F4),
-    background = Color(0xFFFFF8F4),
-    surfaceVariant = Color(0xFFF3E4D7),
-    onSurfaceVariant = Color(0xFF51443A),
+    primaryContainer = Color(0xFFCDEEFF),
+    onPrimaryContainer = Color(0xFF04243B),
+    surface = Color(0xFFF4F8FB),
+    background = Color(0xFFF4F8FB),
+    surfaceVariant = Color(0xFFDFECF4),
+    onSurfaceVariant = Color(0xFF3E4E59),
 )
 
 private val FallbackDark = darkColorScheme(
-    primary = Color(0xFFFFB86E),
-    onPrimary = Color(0xFF4A2800),
-    primaryContainer = Color(0xFF6A3B00),
-    onPrimaryContainer = Color(0xFFFFDCBD),
-    surface = Color(0xFF19120C),
-    background = Color(0xFF19120C),
-    surfaceVariant = Color(0xFF51443A),
-    onSurfaceVariant = Color(0xFFD5C3B5),
+    primary = Color(0xFF5CE1E6),
+    onPrimary = Color(0xFF052B3B),
+    primaryContainer = Color(0xFF0A3D61),
+    onPrimaryContainer = Color(0xFFCDEEFF),
+    surface = Color(0xFF0A1429),
+    background = Color(0xFF0A1429),
+    surfaceVariant = Color(0xFF152847),
+    onSurfaceVariant = Color(0xFFBFD4E6),
 )

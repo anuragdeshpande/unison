@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Archipelago.Base" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/archipelago_splash_light</item>
+        <item name="android:colorBackground">@color/archipelago_splash_light</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.Archipelago" parent="Theme.Archipelago.Base" />
+
+    <color name="archipelago_splash_light">#F4F8FB</color>
+    <color name="archipelago_splash_dark">#0A1429</color>
+</resources>

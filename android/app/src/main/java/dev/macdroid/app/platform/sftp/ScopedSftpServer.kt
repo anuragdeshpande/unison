@@ -41,10 +41,10 @@ class ScopedSftpServer(
     private val _status = MutableStateFlow(buildStatus(enabled = false, port = prefs.config.value.port))
     val status: StateFlow<SftpStatusBody> = _status.asStateFlow()
 
+    private val random = SecureRandom()
     private val sessionPassword = generatePassword()
     private var acceptJob: Job? = null
     private var serverSocket: ServerSocket? = null
-    private val random = SecureRandom()
 
     fun startBridge() {
         if (prefs.config.value.enabled) {

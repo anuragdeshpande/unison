@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deep ocean gradient + radial lagoon glow + concentric contour rings matching macOS AppIcon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <path android:pathData="M0,0 H1024 V1024 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="512"
+                android:startY="0"
+                android:endX="512"
+                android:endY="1024"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF0A1429" />
+                <item android:offset="0.52" android:color="#FF0D2647" />
+                <item android:offset="1.0" android:color="#FF0A3D61" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M122,552 a390,390 0 1,0 780,0 a390,390 0 1,0 -780,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="512"
+                android:centerY="552"
+                android:gradientRadius="390"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#611A9EE0" />
+                <item android:offset="0.55" android:color="#280F66B8" />
+                <item android:offset="1.0" android:color="#000A3D61" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M192,512 a320,320 0 1,0 640,0 a320,320 0 1,0 -640,0 Z"
+        android:strokeWidth="3"
+        android:strokeColor="#18FFFFFF" />
+    <path
+        android:pathData="M282,512 a230,230 0 1,0 460,0 a230,230 0 1,0 -460,0 Z"
+        android:strokeWidth="2.5"
+        android:strokeColor="#14FFFFFF" />
+</vector>
