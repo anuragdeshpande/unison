@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MacDroidCore
 import RelayCore
@@ -5,6 +6,7 @@ import RelayCore
 extension RelayExtensionController {
     public func publishDockWidget() async throws {
         guard settingsStore.current.isEnabled else {
+            lastPublishedDockSpecHash = nil
             try writer.sendEvent(method: "clear_dock_widget", payload: [String: Any]())
             return
         }
@@ -100,6 +102,13 @@ extension RelayExtensionController {
             sftpFoldersFirst: sftpFoldersFirst,
             statusMessage: dockStatusNotice
         ))
+        if let encoded = try? JSONSerialization.data(withJSONObject: spec, options: [.sortedKeys]) {
+            let digest = SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
+            if digest == lastPublishedDockSpecHash {
+                return
+            }
+            lastPublishedDockSpecHash = digest
+        }
         try writer.sendEvent(method: "set_dock_widget", payload: spec)
     }
 

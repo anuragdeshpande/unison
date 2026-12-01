@@ -305,8 +305,18 @@ fun FeaturesExtensionsSettingsScreen(
         if (wallpaperEnabled) {
             item {
                 ListItem(
+                    headlineContent = { Text("Capture live wallpaper snapshot") },
+                    supportingContent = { Text("Temporarily hides icons to capture your actual live wallpaper") },
+                    leadingContent = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        dev.macdroid.app.platform.wallpaper.WallpaperCaptureActivity.launch(context)
+                    },
+                )
+            }
+            item {
+                ListItem(
                     headlineContent = { Text("Mac mockup wallpaper source") },
-                    supportingContent = { Text(if (hasCustomWallpaper) "Custom image selected" else "Automatic (system / live theme palette)") },
+                    supportingContent = { Text(if (hasCustomWallpaper) "Captured / custom image synced" else "Automatic (system / live theme colors)") },
                     leadingContent = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
                     trailingContent = {
                         if (hasCustomWallpaper) {

@@ -111,6 +111,16 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Archipelago" />
+        <activity
+            android:name=".platform.wallpaper.WallpaperCaptureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Archipelago.LiveWallpaperCapture" />
+        <service
+            android:name=".platform.wallpaper.WallpaperCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <service
             android:name=".service.ConnectionService"
             android:exported="false"

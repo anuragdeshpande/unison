@@ -11,6 +11,16 @@
 
     <style name="Theme.Archipelago" parent="Theme.Archipelago.Base" />
 
+    <style name="Theme.Archipelago.LiveWallpaperCapture" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <color name="archipelago_splash_light">#F4F8FB</color>
     <color name="archipelago_splash_dark">#0A1429</color>
 </resources>

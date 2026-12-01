@@ -356,9 +356,10 @@ final class RelayDockWidgetTests: XCTestCase {
         let rep = NSBitmapImageRep(cgImage: brightened)
         let centerColor = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2))
         let luma = (Double(centerColor.redComponent) + Double(centerColor.greenComponent) + Double(centerColor.blueComponent)) / 3.0
-        XCTAssertGreaterThan(luma, 0.22)
+        XCTAssertGreaterThan(luma, 0.15)
+        XCTAssertLessThan(luma, 0.40)
 
-        // 6. Files search, Finder-style sorting, grid mode, and minimal SFTP/ADB state buttons in header & Phone tab
+        // 6. 3rd-line uniform SFTP & Wireless Debugging header status buttons + Finder-style file_browser node
         let entries = [
             SftpRemoteEntry(name: "zeta.png", path: "/DCIM/zeta.png", isDirectory: false, size: 120),
             SftpRemoteEntry(name: "Camera", path: "/DCIM/Camera", isDirectory: true, size: 0),
@@ -381,9 +382,11 @@ final class RelayDockWidgetTests: XCTestCase {
             extensionsState: extSnapshot
         ))
         let phoneTabJSON = String(data: try JSONSerialization.data(withJSONObject: phoneTabSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
-        XCTAssertTrue(phoneTabJSON.contains("SFTP · Enabled"))
+        XCTAssertTrue(phoneTabJSON.contains("relay_dock_header_status_row"))
+        XCTAssertTrue(phoneTabJSON.contains("\"SFTP\""))
         XCTAssertTrue(phoneTabJSON.contains("sftp://192.168.1.50:2222"))
-        XCTAssertTrue(phoneTabJSON.contains("ADB · Disabled"))
+        XCTAssertTrue(phoneTabJSON.contains("\"Wireless Debugging\""))
+        XCTAssertFalse(phoneTabJSON.contains("relay_dock_state_buttons"))
 
         let gridFilesSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
             isEnabled: true,
@@ -401,10 +404,11 @@ final class RelayDockWidgetTests: XCTestCase {
             sftpFoldersFirst: true
         ))
         let gridFilesJSON = String(data: try JSONSerialization.data(withJSONObject: gridFilesSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
-        XCTAssertTrue(gridFilesJSON.contains("relay_dock_header_phone_with_states"))
-        XCTAssertTrue(gridFilesJSON.contains("\"icon_only\""))
-        XCTAssertTrue(gridFilesJSON.contains("relay_dock_sftp_search"))
-        XCTAssertTrue(gridFilesJSON.contains("relay_dock_sftp_grid_row_"))
-        XCTAssertTrue(gridFilesJSON.contains("relay_dock_sftp_sort"))
+        XCTAssertTrue(gridFilesJSON.contains("relay_dock_header_status_row"))
+        XCTAssertFalse(gridFilesJSON.contains("relay_dock_header_phone_with_states"))
+        XCTAssertTrue(gridFilesJSON.contains("\"file_browser\""))
+        XCTAssertTrue(gridFilesJSON.contains("\"default_columns\":3"))
+        XCTAssertTrue(gridFilesJSON.contains("\"can_go_back\":true"))
+        XCTAssertTrue(gridFilesJSON.contains("relay.dock.sftp.cd.pixel-11."))
     }
 }

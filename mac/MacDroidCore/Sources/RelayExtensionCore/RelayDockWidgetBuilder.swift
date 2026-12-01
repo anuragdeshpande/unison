@@ -467,37 +467,49 @@ public enum RelayDockWidgetBuilder {
     }
 
     private static func buildTopCenterHeader(snapshot: RelayDockWidgetSnapshot, activeDevice: DeviceSnapshot) -> [String: Any] {
+        let headerStatusBtns = stateToggleButtonDescriptors(snapshot: snapshot, device: activeDevice)
+
         if snapshot.devices.count > 1 {
             let statusLine = deviceStatusSubtitle(activeDevice)
+            var multiChildren: [[String: Any]] = [
+                [
+                    "type": "segmented_control",
+                    "id": "relay_dock_switcher",
+                    "selected_id": activeDevice.id,
+                    "options": snapshot.devices.map { dev in
+                        [
+                            "id": dev.id,
+                            "label": dev.displayName,
+                            "icon": dev.platform == .ios ? "iphone" : "smartphone",
+                        ]
+                    },
+                    "action_id": "relay.dock.select_device",
+                    "compact_labels": true,
+                ],
+                [
+                    "type": "text",
+                    "id": "relay_dock_multi_status",
+                    "content": statusLine,
+                    "style": "caption",
+                    "bold": false,
+                ],
+            ]
+            if !headerStatusBtns.isEmpty {
+                multiChildren.append([
+                    "type": "button_group",
+                    "id": "relay_dock_header_status_row",
+                    "buttons": headerStatusBtns,
+                    "spacing": 8.0,
+                    "alignment": "center",
+                ])
+            }
             return [
                 "type": "container",
                 "id": "relay_dock_top_center_multi",
                 "axis": "vertical",
                 "alignment": "center",
                 "spacing": 4.0,
-                "children": [
-                    [
-                        "type": "segmented_control",
-                        "id": "relay_dock_switcher",
-                        "selected_id": activeDevice.id,
-                        "options": snapshot.devices.map { dev in
-                            [
-                                "id": dev.id,
-                                "label": dev.displayName,
-                                "icon": dev.platform == .ios ? "iphone" : "smartphone",
-                            ]
-                        },
-                        "action_id": "relay.dock.select_device",
-                        "compact_labels": true,
-                    ],
-                    [
-                        "type": "text",
-                        "id": "relay_dock_multi_status",
-                        "content": statusLine,
-                        "style": "caption",
-                        "bold": false,
-                    ],
-                ],
+                "children": multiChildren,
             ]
         }
 
@@ -523,35 +535,31 @@ public enum RelayDockWidgetBuilder {
             "corner_radius": 10.0,
         ]
 
-        var headerHeroRow: [String: Any] = mockupImageNode
-        if snapshot.activeTab == .files {
-            let stateBtns = stateToggleButtonDescriptors(snapshot: snapshot, device: activeDevice, iconOnly: true)
-            if !stateBtns.isEmpty {
-                headerHeroRow = [
-                    "type": "container",
-                    "id": "relay_dock_header_phone_with_states",
-                    "axis": "horizontal",
-                    "alignment": "center",
-                    "spacing": 10.0,
-                    "children": [
-                        mockupImageNode,
-                        [
-                            "type": "container",
-                            "id": "relay_dock_header_state_col",
-                            "axis": "vertical",
-                            "alignment": "center",
-                            "spacing": 6.0,
-                            "children": [[
-                                "type": "button_group",
-                                "id": "relay_dock_header_state_btns",
-                                "buttons": stateBtns,
-                                "spacing": 6.0,
-                                "alignment": "center",
-                            ]],
-                        ],
-                    ],
-                ]
-            }
+        var singleChildren: [[String: Any]] = [
+            mockupImageNode,
+            [
+                "type": "text",
+                "id": "relay_dock_single_name",
+                "content": activeDevice.displayName,
+                "style": "body",
+                "bold": true,
+            ],
+            [
+                "type": "text",
+                "id": "relay_dock_single_meta",
+                "content": deviceStatusSubtitle(activeDevice),
+                "style": "caption",
+                "bold": false,
+            ],
+        ]
+        if !headerStatusBtns.isEmpty {
+            singleChildren.append([
+                "type": "button_group",
+                "id": "relay_dock_header_status_row",
+                "buttons": headerStatusBtns,
+                "spacing": 8.0,
+                "alignment": "center",
+            ])
         }
 
         return [
@@ -560,30 +568,13 @@ public enum RelayDockWidgetBuilder {
             "axis": "vertical",
             "alignment": "center",
             "spacing": 4.0,
-            "children": [
-                headerHeroRow,
-                [
-                    "type": "text",
-                    "id": "relay_dock_single_name",
-                    "content": activeDevice.displayName,
-                    "style": "body",
-                    "bold": true,
-                ],
-                [
-                    "type": "text",
-                    "id": "relay_dock_single_meta",
-                    "content": deviceStatusSubtitle(activeDevice),
-                    "style": "caption",
-                    "bold": false,
-                ],
-            ],
+            "children": singleChildren,
         ]
     }
 
     static func stateToggleButtonDescriptors(
         snapshot: RelayDockWidgetSnapshot,
-        device: DeviceSnapshot,
-        iconOnly: Bool
+        device: DeviceSnapshot
     ) -> [[String: Any]] {
         var buttons: [[String: Any]] = []
         if let sftp = snapshot.extensionsState?.sftp {
@@ -591,11 +582,11 @@ public enum RelayDockWidgetBuilder {
                 ? "SFTP Enabled · sftp://\(sftp.host):\(sftp.port) (\(sftp.rootLabel)) — Click to disconnect"
                 : "SFTP Disabled — Click to enable (\(sftp.rootLabel))"
             buttons.append([
-                "id": iconOnly ? "relay_hdr_sftp_btn" : "relay_home_sftp_btn",
-                "title": iconOnly ? "SFTP" : (sftp.enabled ? "SFTP · Enabled" : "SFTP · Disabled"),
+                "id": "relay_hdr_sftp_btn",
+                "title": "SFTP",
                 "icon": "server.rack",
                 "action_id": "relay.dock.sftp.\(sftp.enabled ? "off" : "on").\(device.id)",
-                "style": iconOnly ? "icon_only" : "secondary",
+                "style": "plain",
                 "tone": sftp.enabled ? "success" : "neutral",
                 "tooltip": tip,
             ])
@@ -606,11 +597,11 @@ public enum RelayDockWidgetBuilder {
                 ? "Wireless Debugging Enabled · \(endpoint) — Click to connect"
                 : "Wireless Debugging Disabled — Click to open setup"
             buttons.append([
-                "id": iconOnly ? "relay_hdr_adb_btn" : "relay_home_adb_btn",
-                "title": iconOnly ? "ADB" : (adb.wirelessDebugEnabled ? "ADB · Enabled" : "ADB · Disabled"),
+                "id": "relay_hdr_adb_btn",
+                "title": "Wireless Debugging",
                 "icon": "wrench.and.screwdriver",
                 "action_id": "relay.dock.adb.\(device.id)",
-                "style": iconOnly ? "icon_only" : "secondary",
+                "style": "plain",
                 "tone": adb.wirelessDebugEnabled ? "success" : "neutral",
                 "tooltip": tip,
             ])

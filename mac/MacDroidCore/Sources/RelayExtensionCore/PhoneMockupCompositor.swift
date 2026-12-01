@@ -43,7 +43,7 @@ public enum PhoneMockupCompositor {
         }()
         let hasMockup = mockupLocalPath.map { fm.fileExists(atPath: $0) } ?? false
         let signature = [
-            "v4",
+            "v5",
             deviceId,
             slug,
             hasMockup ? (mockupLocalPath ?? "") : "fallback",
@@ -164,24 +164,28 @@ public enum PhoneMockupCompositor {
         return outRep.representation(using: .png, properties: [:])
     }
 
-    /// Boosts exposure, gamma, and vibrance on wallpapers in sRGB without adding milky washout so dark wallpapers look vividly backlit.
+    /// Gently lifts luminance on very dark wallpapers in sRGB while preserving accurate hue and saturation.
     static func brightenForActiveDisplay(_ image: CGImage) -> CGImage {
         let luma = averageLuminance(of: image)
         let exposureEV: Double
         let gammaPower: Double
         let vibrance: Double
-        if luma < 0.28 {
-            exposureEV = 1.05
-            gammaPower = 0.78
-            vibrance = 0.42
-        } else if luma < 0.48 {
-            exposureEV = 0.55
-            gammaPower = 0.88
-            vibrance = 0.30
-        } else {
-            exposureEV = 0.20
-            gammaPower = 0.95
+        let saturation: Double
+        if luma < 0.16 {
+            exposureEV = 0.42
+            gammaPower = 0.90
             vibrance = 0.18
+            saturation = 1.10
+        } else if luma < 0.35 {
+            exposureEV = 0.18
+            gammaPower = 0.96
+            vibrance = 0.12
+            saturation = 1.06
+        } else {
+            exposureEV = 0.05
+            gammaPower = 1.0
+            vibrance = 0.08
+            saturation = 1.04
         }
 
         var working = CIImage(cgImage: image)
@@ -190,7 +194,7 @@ public enum PhoneMockupCompositor {
             exposureFilter.setValue(exposureEV, forKey: kCIInputEVKey)
             if let out = exposureFilter.outputImage { working = out }
         }
-        if let gammaFilter = CIFilter(name: "CIGammaAdjust") {
+        if abs(gammaPower - 1.0) > 0.01, let gammaFilter = CIFilter(name: "CIGammaAdjust") {
             gammaFilter.setValue(working, forKey: kCIInputImageKey)
             gammaFilter.setValue(gammaPower, forKey: "inputPower")
             if let out = gammaFilter.outputImage { working = out }
@@ -202,7 +206,7 @@ public enum PhoneMockupCompositor {
         }
         if let colorFilter = CIFilter(name: "CIColorControls") {
             colorFilter.setValue(working, forKey: kCIInputImageKey)
-            colorFilter.setValue(1.20, forKey: kCIInputSaturationKey)
+            colorFilter.setValue(saturation, forKey: kCIInputSaturationKey)
             colorFilter.setValue(1.02, forKey: kCIInputContrastKey)
             colorFilter.setValue(0.0, forKey: kCIInputBrightnessKey)
             if let out = colorFilter.outputImage { working = out }

@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -105,12 +106,30 @@ class WallpaperBridge(
         }
     }
 
+    fun saveCapturedWallpaper(bitmap: Bitmap) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val scaled = scaleBitmap(bitmap, maxWidth = 360, maxHeight = 760)
+                customFile.outputStream().use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+                _hasCustomWallpaper.value = true
+                pushCurrentWallpaper()
+            }
+        }
+    }
+
     fun clearCustomWallpaper() {
         scope.launch(Dispatchers.IO) {
             if (customFile.exists()) customFile.delete()
             _hasCustomWallpaper.value = false
             pushCurrentWallpaper()
         }
+    }
+
+    fun isLiveWallpaperActive(): Boolean {
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return false
+        return runCatching { wm.wallpaperInfo != null }.getOrDefault(false)
     }
 
     fun pushCurrentWallpaper() {
@@ -130,29 +149,45 @@ class WallpaperBridge(
             }
         }.getOrNull()
 
-        val systemAccent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { context.getColor(android.R.color.system_accent1_400) }.getOrNull()
+        val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val darkToneBias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && colors != null) {
+            (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_THEME) != 0 || isNight
+        } else {
+            isNight
+        }
+
+        val neutralBase = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                context.getColor(if (darkToneBias) android.R.color.system_neutral1_900 else android.R.color.system_accent1_400)
+            }.getOrNull()
         } else {
             null
         }
-        val systemAccent2 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { context.getColor(android.R.color.system_accent2_400) }.getOrNull()
-        } else {
-            null
-        }
-        val systemAccent3 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { context.getColor(android.R.color.system_accent3_300) }.getOrNull()
+        val neutralMid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                context.getColor(if (darkToneBias) android.R.color.system_neutral2_800 else android.R.color.system_accent2_400)
+            }.getOrNull()
         } else {
             null
         }
 
-        val primaryColor = systemAccent ?: colors?.primaryColor?.toArgb() ?: 0xFF2B6CB0.toInt()
-        val secondaryColor = systemAccent2 ?: colors?.secondaryColor?.toArgb()
-        val tertiaryColor = systemAccent3 ?: colors?.tertiaryColor?.toArgb()
+        val isLiveWallpaper = runCatching { wm.wallpaperInfo != null }.getOrDefault(false)
+        val primaryColor: Int
+        val secondaryColor: Int
+        val tertiaryColor: Int
+        if (isLiveWallpaper && darkToneBias) {
+            primaryColor = neutralBase ?: 0xFF141820.toInt()
+            secondaryColor = neutralMid ?: 0xFF1E2430.toInt()
+            tertiaryColor = colors?.primaryColor?.toArgb() ?: secondaryColor
+        } else {
+            primaryColor = colors?.primaryColor?.toArgb() ?: neutralBase ?: 0xFF1E222A.toInt()
+            secondaryColor = colors?.secondaryColor?.toArgb() ?: neutralMid ?: primaryColor
+            tertiaryColor = colors?.tertiaryColor?.toArgb() ?: neutralBase ?: secondaryColor
+        }
 
         val primaryHex = toHex(primaryColor)
-        val secondaryHex = secondaryColor?.let(::toHex)
-        val tertiaryHex = tertiaryColor?.let(::toHex)
+        val secondaryHex = secondaryColor.let(::toHex)
+        val tertiaryHex = tertiaryColor.let(::toHex)
 
         val customBmp = if (customFile.exists()) {
             runCatching { android.graphics.BitmapFactory.decodeFile(customFile.absolutePath) }.getOrNull()
@@ -160,7 +195,6 @@ class WallpaperBridge(
             null
         }
 
-        val isLiveWallpaper = runCatching { wm.wallpaperInfo != null }.getOrDefault(false)
         val bitmap = customBmp
             ?: (if (!isLiveWallpaper) readWallpaperBitmapSafely(wm) else null)
             ?: synthesizeGradientBitmap(colors, primaryHexInt = primaryColor, secondaryHexInt = secondaryColor, tertiaryHexInt = tertiaryColor)

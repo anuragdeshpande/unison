@@ -46,6 +46,7 @@ public actor RelayExtensionController {
     var sftpSortField: RelayFilesSortField = .name
     var sftpSortAscending: Bool = true
     var sftpFoldersFirst: Bool = true
+    var lastPublishedDockSpecHash: String?
 
     public init(
         engine: RelayEngine,

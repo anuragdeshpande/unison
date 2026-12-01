@@ -270,6 +270,14 @@ extension RelayExtensionController {
             settingsStatusNotice = "Ringing device."
             return
         }
+        if actionId.hasPrefix("relay.wallpaper.sync_live.") {
+            let deviceId = String(actionId.dropFirst("relay.wallpaper.sync_live.".count))
+            if let entity = await engine.registry.entity(id: deviceId) {
+                let result = await entity.extensions.syncLiveWallpaperViaAdb()
+                settingsStatusNotice = result.message
+            }
+            return
+        }
         if actionId.hasPrefix("relay.device.forget.") {
             let deviceId = String(actionId.dropFirst("relay.device.forget.".count))
             _ = try? await engine.execute(.forgetDevice(deviceId: deviceId))

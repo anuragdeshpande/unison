@@ -103,17 +103,6 @@ extension RelayDockWidgetBuilder {
             ]],
         ])
 
-        let stateButtons = stateToggleButtonDescriptors(snapshot: snapshot, device: device, iconOnly: false)
-        if !stateButtons.isEmpty {
-            nodes.append([
-                "type": "button_group",
-                "id": "relay_dock_state_buttons",
-                "buttons": stateButtons,
-                "spacing": 8.0,
-                "alignment": "leading",
-            ])
-        }
-
         if let extras = snapshot.activeExtras, extras.supportsMedia || extras.media.active {
             let track = [extras.media.title, extras.media.artist].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             nodes.append([
@@ -235,201 +224,57 @@ extension RelayDockWidgetBuilder {
     }
 
     private static func buildFilesFoldersSubTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {
-        var nodes: [[String: Any]] = []
         let sftp = snapshot.extensionsState?.sftp
 
         guard let sftp, sftp.enabled else {
-            nodes.append([
+            return [[
                 "type": "callout",
                 "id": "relay_dock_sftp_disabled_hint",
-                "message": "SFTP is off. Click the SFTP icon beside your phone header to connect and browse folders on \(device.displayName).",
+                "message": "SFTP is off. Click SFTP in the phone header to connect and browse folders on \(device.displayName).",
                 "icon": "folder.badge.questionmark",
                 "tone": "neutral",
-            ])
-            return nodes
+            ]]
         }
 
-        nodes.append([
-            "type": "text_input",
-            "id": "relay_dock_sftp_search",
-            "text": snapshot.sftpSearchQuery,
-            "placeholder": "Search folders & files…",
-            "multiline": false,
-            "min_lines": 1,
-            "action_id": "relay.dock.sftp.search",
-            "trigger_on_change": true,
-            "is_disabled": false,
-        ])
-
-        var toolbarButtons: [[String: Any]] = []
-        if snapshot.sftpCurrentPath != "/" {
-            toolbarButtons.append([
-                "id": "relay_dock_sftp_up",
-                "title": "Parent Folder",
-                "icon": "arrow.up.left",
-                "action_id": "relay.dock.sftp.up.\(device.id)",
-                "style": "icon_only",
-                "tooltip": "Parent Folder",
-            ])
-        }
-        toolbarButtons.append([
-            "id": "relay_dock_sftp_refresh",
-            "title": "Refresh Folder",
-            "icon": "arrow.clockwise",
-            "action_id": "relay.dock.sftp.refresh.\(device.id)",
-            "style": "icon_only",
-            "tooltip": "Refresh Folder",
-        ])
-        toolbarButtons.append([
-            "id": "relay_dock_sftp_view_toggle",
-            "title": snapshot.sftpViewMode == .list ? "Grid View" : "List View",
-            "icon": snapshot.sftpViewMode == .list ? "square.grid.2x2" : "list.bullet",
-            "action_id": "relay.dock.sftp.view_toggle",
-            "style": "icon_only",
-            "tooltip": snapshot.sftpViewMode == .list ? "Switch to Grid View" : "Switch to List View",
-        ])
-        toolbarButtons.append([
-            "id": "relay_dock_sftp_sort_dir",
-            "title": snapshot.sftpSortAscending ? "Ascending" : "Descending",
-            "icon": snapshot.sftpSortAscending ? "arrow.up" : "arrow.down",
-            "action_id": "relay.dock.sftp.sort_dir",
-            "style": "icon_only",
-            "tooltip": snapshot.sftpSortAscending ? "Sort Ascending (click to reverse)" : "Sort Descending (click to reverse)",
-        ])
-        toolbarButtons.append([
-            "id": "relay_dock_sftp_folders_first",
-            "title": "Folders First",
-            "icon": "folder.badge.gearshape",
-            "action_id": "relay.dock.sftp.folders_first",
-            "style": "icon_only",
-            "tone": snapshot.sftpFoldersFirst ? "accent" : "neutral",
-            "tooltip": snapshot.sftpFoldersFirst ? "Folders Sorted First (On)" : "Folders Mixed with Files (Off)",
-        ])
-
-        nodes.append([
-            "type": "button_group",
-            "id": "relay_dock_sftp_toolbar",
-            "buttons": toolbarButtons,
-            "spacing": 6.0,
-            "alignment": "leading",
-        ])
-
-        nodes.append([
-            "type": "picker",
-            "id": "relay_dock_sftp_sort",
-            "label": "Sort",
-            "selected_id": snapshot.sftpSortField.rawValue,
-            "options": RelayFilesSortField.allCases.map { field in
-                ["id": field.rawValue, "label": field.title]
-            },
-            "picker_style": "menu",
-            "action_id": "relay.dock.sftp.sort",
-            "is_disabled": false,
-        ])
-
-        nodes.append([
-            "type": "text",
-            "id": "relay_dock_sftp_cwd",
-            "content": "Path: \(snapshot.sftpCurrentPath)",
-            "style": "caption",
-            "bold": true,
-        ])
-
-        if snapshot.sftpLoading {
-            nodes.append([
-                "type": "progress",
-                "id": "relay_dock_sftp_loading",
-                "label": "Browsing \(snapshot.sftpCurrentPath)…",
-                "tone": "accent",
-            ])
-            return nodes
+        let entriesPayload: [[String: Any]] = snapshot.sftpEntries.prefix(200).map { entry in
+            let encodedPath = encodeSftpActionPath(entry.path)
+            let actionId = entry.isDirectory
+                ? "relay.dock.sftp.cd.\(device.id).\(encodedPath)"
+                : "relay.dock.sftp.get.\(device.id).\(encodedPath)"
+            let ext = URL(fileURLWithPath: entry.name).pathExtension.lowercased()
+            let kind = entry.isDirectory ? "Folder" : (ext.isEmpty ? "File" : ext.uppercased())
+            return [
+                "id": "sftp_\(encodedPath)",
+                "name": entry.name,
+                "path": entry.path,
+                "is_directory": entry.isDirectory,
+                "size_bytes": entry.size,
+                "kind": kind,
+                "action_id": actionId,
+            ]
         }
 
+        var payload: [String: Any] = [
+            "current_path": snapshot.sftpCurrentPath,
+            "root_label": sftp.rootLabel,
+            "can_go_back": snapshot.sftpCurrentPath != "/",
+            "back_action_id": "relay.dock.sftp.up.\(device.id)",
+            "refresh_action_id": "relay.dock.sftp.refresh.\(device.id)",
+            "is_loading": snapshot.sftpLoading,
+            "empty_message": "Folder is empty.",
+            "default_view_mode": snapshot.sftpViewMode.rawValue,
+            "default_columns": 3,
+            "entries": entriesPayload,
+        ]
         if let err = snapshot.sftpError, !err.isEmpty {
-            nodes.append([
-                "type": "callout",
-                "id": "relay_dock_sftp_error",
-                "message": err,
-                "icon": "exclamationmark.triangle",
-                "tone": "warning",
-            ])
-            return nodes
+            payload["error_message"] = err
         }
 
-        let visibleEntries = RelayFilesFilter.apply(
-            entries: snapshot.sftpEntries,
-            query: snapshot.sftpSearchQuery,
-            sortField: snapshot.sftpSortField,
-            ascending: snapshot.sftpSortAscending,
-            foldersFirst: snapshot.sftpFoldersFirst
-        )
-
-        if visibleEntries.isEmpty {
-            nodes.append([
-                "type": "callout",
-                "id": "relay_dock_sftp_empty",
-                "message": snapshot.sftpSearchQuery.isEmpty ? "Folder is empty." : "No matching folders or files.",
-                "icon": "folder",
-                "tone": "neutral",
-            ])
-            return nodes
-        }
-
-        if snapshot.sftpViewMode == .grid {
-            let capped = Array(visibleEntries.prefix(30))
-            var idx = 0
-            while idx < capped.count {
-                let slice = capped[idx..<min(idx + 2, capped.count)]
-                let rowButtons: [[String: Any]] = slice.map { entry in
-                    let encodedPath = encodeSftpActionPath(entry.path)
-                    let actionId = entry.isDirectory
-                        ? "relay.dock.sftp.cd.\(device.id).\(encodedPath)"
-                        : "relay.dock.sftp.get.\(device.id).\(encodedPath)"
-                    return [
-                        "id": "relay_dock_sftp_grid_\(encodedPath)",
-                        "title": entry.name,
-                        "icon": entry.isDirectory ? "folder.fill" : "doc",
-                        "action_id": actionId,
-                        "style": "secondary",
-                        "tooltip": entry.isDirectory ? "Open \(entry.name)" : "Download \(entry.name) (\(entry.size) B)",
-                    ]
-                }
-                nodes.append([
-                    "type": "button_group",
-                    "id": "relay_dock_sftp_grid_row_\(idx)",
-                    "buttons": rowButtons,
-                    "spacing": 8.0,
-                    "alignment": "leading",
-                ])
-                idx += 2
-            }
-        } else {
-            for entry in visibleEntries.prefix(30) {
-                let encodedPath = encodeSftpActionPath(entry.path)
-                let actionId = entry.isDirectory
-                    ? "relay.dock.sftp.cd.\(device.id).\(encodedPath)"
-                    : "relay.dock.sftp.get.\(device.id).\(encodedPath)"
-                nodes.append([
-                    "type": "list_row",
-                    "id": "relay_dock_sftp_entry_\(encodedPath)",
-                    "title": entry.name,
-                    "subtitle": entry.isDirectory ? "Folder" : "\(entry.size) B",
-                    "icon": entry.isDirectory ? "folder.fill" : "doc",
-                    "leading": [[String: Any]](),
-                    "trailing": [[
-                        "type": "button",
-                        "id": "relay_dock_sftp_act_\(encodedPath)",
-                        "title": entry.isDirectory ? "Open" : "Get",
-                        "icon": entry.isDirectory ? "chevron.right" : "arrow.down.circle",
-                        "action_id": actionId,
-                        "style": "icon_only",
-                        "tooltip": entry.isDirectory ? "Open \(entry.name)" : "Download \(entry.name)",
-                    ]],
-                ])
-            }
-        }
-
-        return nodes
+        return [[
+            "type": "file_browser",
+            "id": "relay_dock_sftp_browser_\(device.id)",
+            "payload": payload,
+        ]]
     }
 
     private static func buildFilesTransfersSubTab(snapshot: RelayDockWidgetSnapshot, device: DeviceSnapshot) -> [[String: Any]] {

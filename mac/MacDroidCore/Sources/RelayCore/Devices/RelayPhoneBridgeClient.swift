@@ -1,5 +1,8 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import MacDroidCore
+import UniformTypeIdentifiers
 
 /// Snapshot of an active or recently finished Finder remote photo capture request.
 public struct RelayCaptureSession: Codable, Equatable, Identifiable, Sendable {
@@ -173,6 +176,84 @@ public actor RelayPhoneBridgeClient {
 
     public func refreshWallpaper() async {
         try? await send(.wallpaperGet)
+    }
+
+    public func syncLiveWallpaperViaAdb() async -> (synced: Bool, message: String) {
+        guard let adbBin = Self.resolveAdbBinary() else {
+            await refreshWallpaper()
+            return (false, "ADB binary not found on Mac. Tap Capture Live Wallpaper in Archipelago on your phone.")
+        }
+
+        let devicesOut = await Self.runAdb(binary: adbBin, arguments: ["devices"])
+        let hasConnectedTarget = devicesOut
+            .split(whereSeparator: \.isNewline)
+            .dropFirst()
+            .contains { line in
+                let parts = line.split(whereSeparator: \.isWhitespace)
+                return parts.count >= 2 && parts[1] == "device"
+            }
+
+        if !hasConnectedTarget, let host = adb?.ip, !host.isEmpty {
+            let port = adb?.connectPort ?? 5555
+            _ = await Self.runAdb(binary: adbBin, arguments: ["connect", "\(host):\(port)"])
+        }
+
+        let recheck = await Self.runAdb(binary: adbBin, arguments: ["devices"])
+        let connectedSerial = recheck
+            .split(whereSeparator: \.isNewline)
+            .dropFirst()
+            .compactMap { line -> String? in
+                let parts = line.split(whereSeparator: \.isWhitespace)
+                guard parts.count >= 2, parts[1] == "device" else { return nil }
+                return String(parts[0])
+            }
+            .first
+
+        guard let serial = connectedSerial else {
+            await refreshWallpaper()
+            return (false, "ADB is not connected yet. Pair Wireless Debugging first or tap Capture Live Wallpaper on your phone.")
+        }
+
+        let windowState = await Self.runAdb(binary: adbBin, arguments: ["-s", serial, "shell", "dumpsys", "window"])
+        if windowState.contains("mShowingLockscreen=true")
+            || windowState.contains("isStatusBarKeyguard=true")
+            || windowState.contains("mDreamingLockscreen=true") {
+            return (false, "Unlock your phone screen first, then click Sync Live Wallpaper again (or tap Capture Live Wallpaper in Archipelago on your phone).")
+        }
+
+        _ = await Self.runAdb(binary: adbBin, arguments: [
+            "-s", serial, "shell", "am", "start",
+            "-n", "com.archipelago.app/dev.macdroid.app.platform.wallpaper.WallpaperCaptureActivity",
+            "--ez", "adb_capture", "true",
+        ])
+        try? await Task.sleep(for: .milliseconds(700))
+        let pngData = await Self.runAdbData(binary: adbBin, arguments: ["-s", serial, "exec-out", "screencap", "-p"])
+        _ = await Self.runAdb(binary: adbBin, arguments: [
+            "-s", serial, "shell", "am", "start",
+            "-n", "com.archipelago.app/dev.macdroid.app.platform.wallpaper.WallpaperCaptureActivity",
+            "--ez", "dismiss", "true",
+        ])
+
+        guard !pngData.isEmpty, let savedPath = persistDownscaledWallpaperData(pngData) else {
+            await refreshWallpaper()
+            return (false, "Screencap returned empty image. Tap Capture Live Wallpaper on your phone.")
+        }
+
+        wallpaperImagePath = savedPath
+        let updated = WallpaperUpdated(
+            sha256: "\(Date().timeIntervalSince1970)",
+            width: 360,
+            height: 760,
+            mime: "image/jpeg",
+            base64Data: nil,
+            primaryHex: wallpaper?.primaryHex ?? "#1E222A",
+            secondaryHex: wallpaper?.secondaryHex,
+            tertiaryHex: wallpaper?.tertiaryHex
+        )
+        wallpaper = updated
+        onExtensionEvent(.wallpaperUpdated(updated, imagePath: savedPath))
+        onStateChange()
+        return (true, "Synced live wallpaper from connected phone via ADB.")
     }
 
     public func setSftpEnabled(_ enable: Bool) async {
@@ -391,23 +472,69 @@ public actor RelayPhoneBridgeClient {
         return nil
     }
 
+    private func persistDownscaledWallpaperData(_ rawData: Data) -> String? {
+        guard let source = CGImageSourceCreateWithData(rawData as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+        let maxW = 360.0
+        let maxH = 760.0
+        let scale = min(maxW / Double(cgImage.width), maxH / Double(cgImage.height), 1.0)
+        let targetW = max(1, Int((Double(cgImage.width) * scale).rounded()))
+        let targetH = max(1, Int((Double(cgImage.height) * scale).rounded()))
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: targetW * 4,
+            space: srgb,
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        guard let scaled = ctx.makeImage() else { return nil }
+
+        let target = stateDirectory.appending(path: "wallpaper.jpg")
+        try? FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
+        guard let dest = CGImageDestinationCreateWithURL(
+            target as CFURL,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        let props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.88]
+        CGImageDestinationAddImage(dest, scaled, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return target.path(percentEncoded: false)
+    }
+
     private static func runAdb(binary: String, arguments: [String]) async -> String {
+        let data = await runAdbData(binary: binary, arguments: arguments)
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func runAdbData(binary: String, arguments: [String]) async -> Data {
         await withCheckedContinuation { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: binary)
             process.arguments = arguments
             let pipe = Pipe()
             process.standardOutput = pipe
-            process.standardError = pipe
+            process.standardError = FileHandle.nullDevice
             process.terminationHandler = { _ in
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                continuation.resume(returning: text.isEmpty ? "exit \(process.terminationStatus)" : text)
+                continuation.resume(returning: data)
             }
             do {
                 try process.run()
             } catch {
-                continuation.resume(returning: error.localizedDescription)
+                continuation.resume(returning: Data())
             }
         }
     }

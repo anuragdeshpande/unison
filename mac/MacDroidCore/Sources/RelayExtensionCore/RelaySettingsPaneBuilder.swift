@@ -212,6 +212,13 @@ public enum RelaySettingsPaneBuilder {
                             "style": "secondary",
                         ],
                         [
+                            "id": "btn_wallpaper_\(device.id)",
+                            "title": "Sync Live Wallpaper",
+                            "icon": "photo.on.rectangle.angled",
+                            "action_id": "relay.wallpaper.sync_live.\(device.id)",
+                            "style": "secondary",
+                        ],
+                        [
                             "id": "btn_forget_\(device.id)",
                             "title": "Forget",
                             "icon": "trash",
