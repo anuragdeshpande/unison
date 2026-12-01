@@ -1,0 +1,94 @@
+stages:
+  - validate
+  - package
+  - release
+
+validate-manifest:
+  stage: validate
+  image: python:3.12-slim
+  script:
+    - |
+      python3 - <<'PY'
+      import json, sys
+      with open("extension-manifest.json", "r", encoding="utf-8") as f:
+          m = json.load(f)
+      required = ["id", "name", "version", "executable", "developer", "category", "licenseSPDX"]
+      missing = [k for k in required if not m.get(k)]
+      if missing:
+          print(f"ERROR: extension-manifest.json missing required fields: {missing}", file=sys.stderr)
+          sys.exit(1)
+      print(f"Validated manifest for {m['id']} v{m['version']} (executable={m['executable']})")
+      PY
+
+package-macos:
+  stage: package
+  tags:
+    - saas-macos-medium-m1
+  script:
+    - |
+      eval "$(python3 - <<'PY'
+      import json
+      m = json.load(open("extension-manifest.json"))
+      slug = m["id"].split(".")[-1].lower()
+      print(f'EXT_ID="{m["id"]}"')
+      print(f'EXT_NAME="{m["name"]}"')
+      print(f'EXT_VERSION="{m["version"]}"')
+      print(f'EXT_EXEC="{m["executable"]}"')
+      print(f'EXT_SLUG="{slug}"')
+      PY
+      )"
+      mkdir -p dist/stage
+      swift test --package-path mac/MacDroidCore
+      swift build -c release --package-path mac/MacDroidCore --product RelayExtension
+      swift build -c release --package-path mac/MacDroidCore --product relay
+      BIN_DIR="$(swift build -c release --package-path mac/MacDroidCore --show-bin-path)"
+      cp "${BIN_DIR}/${EXT_EXEC}" "dist/stage/${EXT_EXEC}"
+      cp "${BIN_DIR}/relay" "dist/stage/relay"
+      chmod +x "dist/stage/${EXT_EXEC}" "dist/stage/relay"
+      cp extension-manifest.json dist/stage/extension-manifest.json
+      cp LICENSE dist/stage/LICENSE
+      cp NOTICE dist/stage/NOTICE
+
+      ARCHIVE="${EXT_SLUG}-${EXT_VERSION}.tar.gz"
+      tar -czf "dist/${ARCHIVE}" -C dist/stage "${EXT_EXEC}" relay extension-manifest.json LICENSE NOTICE
+      SHA256="$(shasum -a 256 "dist/${ARCHIVE}" | awk '{print $1}')"
+      SIZE_BYTES="$(stat -f%z "dist/${ARCHIVE}")"
+      echo "${SHA256}  ${ARCHIVE}" > "dist/${ARCHIVE}.sha256"
+
+      python3 - <<PY
+      import json
+      manifest = json.load(open("extension-manifest.json"))
+      meta = {
+          "id": "${EXT_ID}",
+          "name": "${EXT_NAME}",
+          "version": "${EXT_VERSION}",
+          "artifactFilename": "${ARCHIVE}",
+          "artifactURL": "${CI_PROJECT_URL}/-/releases/v${EXT_VERSION}/downloads/${ARCHIVE}",
+          "sizeBytes": int("${SIZE_BYTES}"),
+          "artifactSHA256": "${SHA256}",
+          "manifest": manifest,
+      }
+      with open("dist/store-release-metadata.json", "w", encoding="utf-8") as out:
+          json.dump(meta, out, indent=2)
+          out.write("\n")
+      PY
+  artifacts:
+    paths:
+      - dist/*.tar.gz
+      - dist/*.tar.gz.sha256
+      - dist/store-release-metadata.json
+    expire_in: 30 days
+
+release-store-package:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  needs:
+    - job: package-macos
+      artifacts: true
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v/'
+  script:
+    - echo "Creating GitLab release for $CI_COMMIT_TAG"
+  release:
+    tag_name: '$CI_COMMIT_TAG'
+    description: 'Archipelago Store extension release $CI_COMMIT_TAG'

@@ -1,0 +1,177 @@
+import AppKit
+import Foundation
+import MacDroidCore
+import RelayCore
+
+/// Coordinator bridging Archipelago's bidirectional JSON IPC stream to Layer 1 `RelayEngine`
+/// and optional `RelayControlServer`.
+public actor RelayExtensionController {
+    public let engine: RelayEngine
+    public let settingsStore: RelayExtensionSettingsStore
+    public let writer: RelayIPCWriter
+    let stateRoot: URL
+    let startControlServer: Bool
+    let copyToPasteboard: @Sendable (String) -> Void
+
+    private var controlServer: RelayControlServer?
+    private var networkEnabled: Bool
+    private var engineRunning = false
+    var permissionWarning: String?
+    var statusNotice: String?
+
+    public init(
+        engine: RelayEngine,
+        stateRoot: URL,
+        writer: RelayIPCWriter = RelayIPCWriter(),
+        networkEnabled: Bool = true,
+        startControlServer: Bool = true,
+        copyToPasteboard: @escaping @Sendable (String) -> Void = { text in
+            if ProcessInfo.processInfo.environment["RELAY_DISABLE_PASTEBOARD"] == "1" {
+                return
+            }
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(text, forType: .string)
+        }
+    ) {
+        self.engine = engine
+        self.stateRoot = stateRoot
+        self.settingsStore = RelayExtensionSettingsStore(stateRoot: stateRoot)
+        self.writer = writer
+        self.networkEnabled = networkEnabled
+        self.startControlServer = startControlServer
+        self.copyToPasteboard = copyToPasteboard
+    }
+
+    public func start() async throws {
+        try writer.sendHandshake()
+        if settingsStore.current.isEnabled {
+            try await startRuntimeServices()
+        }
+        try await publishSettingsPane()
+    }
+
+    public func stop() async {
+        await stopRuntimeServices()
+    }
+
+    public func setEnabled(_ enabled: Bool) async throws {
+        settingsStore.update { $0.isEnabled = enabled }
+        if enabled {
+            permissionWarning = nil
+            try await startRuntimeServices()
+        } else {
+            await stopRuntimeServices()
+        }
+    }
+
+    public func currentSnapshot() async -> RelaySettingsSnapshot {
+        let persistent = settingsStore.current
+        let hostResult = try? await engine.execute(.getHostStatus)
+        let hostStatus: HostStatusSnapshot
+        if case .hostStatus(let status) = hostResult {
+            hostStatus = status
+        } else {
+            hostStatus = HostStatusSnapshot(
+                macName: Host.current().localizedName ?? "Mac",
+                fingerprint: "",
+                formattedFingerprint: "",
+                endpoints: [],
+                activePairing: nil
+            )
+        }
+
+        let devices = await engine.currentSnapshots()
+        let targetId = resolvedTargetId(from: persistent, devices: devices)
+
+        var activePolicy = persistent.defaultPolicy
+        var mutedApps: [PhoneApp] = []
+        var clipboardCount = 0
+
+        if let targetId, let entity = await engine.registry.entity(id: targetId) {
+            let record = await entity.record
+            activePolicy = record.policy
+            let notifState = await entity.notifications.state
+            mutedApps = notifState.apps
+            let clipState = await entity.clipboard.state
+            clipboardCount = clipState.items.count
+        }
+
+        return RelaySettingsSnapshot(
+            isEnabled: persistent.isEnabled,
+            hostStatus: hostStatus,
+            devices: devices,
+            selectedDeviceId: targetId,
+            activePolicy: activePolicy,
+            mutedApps: mutedApps,
+            clipboardItemCount: clipboardCount,
+            permissionWarning: permissionWarning,
+            statusNotice: statusNotice
+        )
+    }
+
+    public func publishSettingsPane() async throws {
+        let snapshot = await currentSnapshot()
+        let tree = RelaySettingsPaneBuilder.buildSettingsPane(from: snapshot)
+        try writer.sendEvent(method: "set_settings_pane", payload: tree)
+    }
+
+    public func handleFrame(_ frame: RelayIPCFrame) async throws {
+        switch frame.kind {
+        case "handshake", "heartbeat":
+            try writer.sendHeartbeatAck(nonce: frame.nonce)
+
+        case "event":
+            let payload = frame.payloadDictionary() ?? [:]
+            let eventName = (payload["name"] as? String) ?? frame.method ?? ""
+            let actionId = (payload["action_id"] as? String)
+                ?? (payload["control_id"] as? String)
+                ?? (payload["form_id"] as? String)
+                ?? (payload["button_id"] as? String)
+                ?? ""
+            try await handleEvent(name: eventName, actionId: actionId, payload: payload)
+
+        case "action", "request":
+            let reqId = frame.requestID ?? ""
+            let method = frame.method ?? ""
+            try await handleRequest(requestID: reqId, method: method, frame: frame)
+
+        default:
+            try writer.sendError(requestID: frame.requestID, message: "unsupported-kind", nonce: frame.nonce)
+        }
+    }
+
+    func startRuntimeServices() async throws {
+        if !engineRunning {
+            _ = try await engine.start()
+            engineRunning = true
+        }
+        if startControlServer && controlServer == nil {
+            let server = RelayControlServer(engine: engine, stateDirectory: stateRoot)
+            _ = try await server.start()
+            controlServer = server
+        }
+    }
+
+    func stopRuntimeServices() async {
+        if let server = controlServer {
+            await server.stop()
+            controlServer = nil
+        }
+        if engineRunning {
+            await engine.stop()
+            engineRunning = false
+        }
+    }
+
+    func resolvedTargetId(
+        from persistent: RelayExtensionPersistentSettings,
+        devices: [DeviceSnapshot]
+    ) -> String? {
+        if let selected = persistent.selectedDeviceId,
+           devices.contains(where: { $0.id == selected }) {
+            return selected
+        }
+        return devices.first(where: \.isDefault)?.id ?? devices.first?.id
+    }
+}

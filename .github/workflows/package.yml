@@ -1,0 +1,128 @@
+name: Build, Test & Package Archipelago Extension
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-package:
+    name: Build & Package macOS Store Artifact
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read extension-manifest.json & validate schema
+        id: manifest
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          with open("extension-manifest.json", "r", encoding="utf-8") as f:
+              m = json.load(f)
+          required = ["id", "name", "version", "executable", "developer", "category", "licenseSPDX"]
+          missing = [k for k in required if not m.get(k)]
+          if missing:
+              print(f"::error::extension-manifest.json missing required fields: {missing}")
+              sys.exit(1)
+          slug = m["id"].split(".")[-1].lower()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"id={m['id']}\n")
+              out.write(f"name={m['name']}\n")
+              out.write(f"version={m['version']}\n")
+              out.write(f"executable={m['executable']}\n")
+              out.write(f"slug={slug}\n")
+          PY
+
+      - name: Run Swift tests & build release binaries
+        run: |
+          swift test --package-path mac/MacDroidCore
+          swift build -c release --package-path mac/MacDroidCore --product RelayExtension
+          swift build -c release --package-path mac/MacDroidCore --product relay
+          mkdir -p dist/stage
+          EXEC="${{ steps.manifest.outputs.executable }}"
+          BIN_DIR="$(swift build -c release --package-path mac/MacDroidCore --show-bin-path)"
+          cp "${BIN_DIR}/${EXEC}" "dist/stage/${EXEC}"
+          cp "${BIN_DIR}/relay" "dist/stage/relay"
+          chmod +x "dist/stage/${EXEC}" "dist/stage/relay"
+
+      - name: Package Store .tar.gz archive & checksum metadata
+        id: pkg
+        run: |
+          SLUG="${{ steps.manifest.outputs.slug }}"
+          VERSION="${{ steps.manifest.outputs.version }}"
+          EXEC="${{ steps.manifest.outputs.executable }}"
+          ARCHIVE="${SLUG}-${VERSION}.tar.gz"
+
+          cp extension-manifest.json dist/stage/extension-manifest.json
+          cp LICENSE dist/stage/LICENSE
+          cp NOTICE dist/stage/NOTICE
+          tar -czf "dist/${ARCHIVE}" -C dist/stage "${EXEC}" relay extension-manifest.json LICENSE NOTICE
+
+          SHA256="$(shasum -a 256 "dist/${ARCHIVE}" | awk '{print $1}')"
+          SIZE_BYTES="$(stat -f%z "dist/${ARCHIVE}")"
+          echo "${SHA256}  ${ARCHIVE}" > "dist/${ARCHIVE}.sha256"
+
+          TAG="v${VERSION}"
+          ARTIFACT_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${ARCHIVE}"
+
+          python3 - <<PY
+          import json
+          with open("extension-manifest.json", "r", encoding="utf-8") as f:
+              manifest = json.load(f)
+          meta = {
+              "id": "${{ steps.manifest.outputs.id }}",
+              "name": "${{ steps.manifest.outputs.name }}",
+              "version": "${VERSION}",
+              "artifactFilename": "${ARCHIVE}",
+              "artifactURL": "${ARTIFACT_URL}",
+              "sizeBytes": int("${SIZE_BYTES}"),
+              "artifactSHA256": "${SHA256}",
+              "platformArtifacts": {
+                  "macos-universal": {
+                      "url": "${ARTIFACT_URL}",
+                      "sizeBytes": int("${SIZE_BYTES}"),
+                      "sha256": "${SHA256}",
+                  }
+              },
+              "manifest": manifest,
+          }
+          with open("dist/store-release-metadata.json", "w", encoding="utf-8") as out:
+              json.dump(meta, out, indent=2)
+              out.write("\n")
+          PY
+
+          echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=${SIZE_BYTES}" >> "$GITHUB_OUTPUT"
+          cat dist/store-release-metadata.json
+
+      - name: Upload Store package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: archipelago-store-package-${{ steps.manifest.outputs.slug }}-${{ steps.manifest.outputs.version }}
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+            dist/store-release-metadata.json
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+            dist/store-release-metadata.json
+          body: |
+            ## ${{ steps.manifest.outputs.name }} v${{ steps.manifest.outputs.version }}
+
+            - **Artifact**: `${{ steps.pkg.outputs.archive }}`
+            - **Size**: `${{ steps.pkg.outputs.size_bytes }}` bytes
+            - **SHA-256**: `${{ steps.pkg.outputs.sha256 }}`

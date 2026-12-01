@@ -1,0 +1,72 @@
+import Foundation
+import MacDroidCore
+import RelayCore
+import RelayExtensionCore
+
+@main
+enum RelayExtensionMain {
+    static func main() async {
+        let env = ProcessInfo.processInfo.environment
+        let stateRoot: URL = {
+            if let override = env["RELAY_STATE_DIR"], !override.isEmpty {
+                return URL(fileURLWithPath: override, isDirectory: true)
+            }
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support", directoryHint: .isDirectory)
+            return base
+                .appending(path: "Archipelago", directoryHint: .isDirectory)
+                .appending(path: "Extensions", directoryHint: .isDirectory)
+                .appending(path: RelayExtensionMetadata.extensionId, directoryHint: .isDirectory)
+        }()
+
+        let macName = Host.current().localizedName ?? "Mac"
+        let disableNetwork = env["RELAY_DISABLE_NETWORK"] == "1"
+        let useEphemeralIdentity = env["RELAY_EPHEMERAL_IDENTITY"] == "1" || disableNetwork
+
+        do {
+            try FileManager.default.createDirectory(at: stateRoot, withIntermediateDirectories: true)
+            let identity: Identity = try {
+                if useEphemeralIdentity {
+                    return try Identity.generate(commonName: macName)
+                }
+                return try KeychainIdentityStore(service: "dev.macdroid.identity").loadOrCreate(commonName: macName)
+            }()
+
+            let store = JSONDeviceStore(directory: stateRoot)
+            let engine = RelayEngine(
+                store: store,
+                macName: macName,
+                appVersion: "0.1.0",
+                stateRoot: stateRoot,
+                hostFingerprint: identity.fingerprint
+            )
+
+            if !disableNetwork {
+                let adapter = UnisonLanMtlsAdapter(
+                    identity: identity,
+                    router: engine.registry,
+                    macName: macName
+                )
+                await engine.addAdapter(adapter)
+            }
+
+            let controller = RelayExtensionController(
+                engine: engine,
+                stateRoot: stateRoot,
+                networkEnabled: !disableNetwork,
+                startControlServer: !disableNetwork
+            )
+
+            try await controller.start()
+
+            while let frame = try RelayIPCFraming.readFrame(from: .standardInput) {
+                try await controller.handleFrame(frame)
+            }
+
+            await controller.stop()
+        } catch {
+            fputs("[RelayExtension] fatal error: \(error)\n", stderr)
+            Foundation.exit(1)
+        }
+    }
+}

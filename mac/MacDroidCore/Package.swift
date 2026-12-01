@@ -7,7 +7,9 @@ let package = Package(
     products: [
         .library(name: "MacDroidCore", targets: ["MacDroidCore"]),
         .library(name: "RelayCore", targets: ["RelayCore"]),
+        .library(name: "RelayExtensionCore", targets: ["RelayExtensionCore"]),
         .executable(name: "relay", targets: ["RelayCLI"]),
+        .executable(name: "RelayExtension", targets: ["RelayExtension"]),
         .executable(name: "macdroid-devserver", targets: ["MacDroidDevServer"]),
     ],
     dependencies: [
@@ -52,6 +54,14 @@ let package = Package(
             name: "RelayCLI",
             dependencies: ["RelayCore", "MacDroidCore"]
         ),
+        .target(
+            name: "RelayExtensionCore",
+            dependencies: ["RelayCore", "MacDroidCore"]
+        ),
+        .executableTarget(
+            name: "RelayExtension",
+            dependencies: ["RelayExtensionCore", "RelayCore", "MacDroidCore"]
+        ),
         .executableTarget(name: "MacDroidDevServer", dependencies: ["MacDroidCore"]),
         .testTarget(
             name: "MacDroidCoreTests",
@@ -71,6 +81,10 @@ let package = Package(
                 .product(name: "WSClient", package: "swift-websocket"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
             ]
+        ),
+        .testTarget(
+            name: "RelayExtensionTests",
+            dependencies: ["RelayExtensionCore", "RelayCore", "MacDroidCore"]
         ),
     ]
 )

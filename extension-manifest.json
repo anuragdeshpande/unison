@@ -1,0 +1,28 @@
+{
+  "id": "com.archipelago.relay",
+  "name": "Relay",
+  "version": "0.1.0",
+  "executable": "RelayExtension",
+  "developer": "Archipelago",
+  "category": "Utilities",
+  "licenseSPDX": "AGPL-3.0-or-later",
+  "pricingTier": "free",
+  "platforms": ["macOS 14+"],
+  "supportedSurfaces": ["Notch", "Island", "Pill", "Dock Widget"],
+  "capabilities": ["local_network", "notifications"],
+  "usageFacts": {
+    "cpu": "Low",
+    "ram": "Low",
+    "gpu": "Insignificant",
+    "externalDownloads": []
+  },
+  "credits": {
+    "basedOn": {
+      "name": "Unison",
+      "repositoryURL": "https://github.com/Venu005/unison",
+      "author": "Venu005",
+      "license": "MIT",
+      "notes": "Relay is an AGPL-3.0-or-later ground-up multi-device refactor of Unison (MacDroid)."
+    }
+  }
+}

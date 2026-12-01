@@ -4,6 +4,14 @@ Newest first. Every change to the repo adds an entry here (see "Keep the handoff
 
 Format: `## YYYY-MM-DD — title`, then what changed, why, the branch or commits, and how it was verified.
 
+## 2026-11-30 — Relay: Archipelago Extension & SDUI v2 Settings Migration (#206) (main)
+- **What:**
+  - Added `RelayExtensionCore`, `RelayExtension`, and `RelayExtensionTests` in `mac/MacDroidCore/Package.swift` implementing Archipelago's 4-byte length-prefixed JSON IPC runtime (`RelayIPC`, `RelayExtensionState`, `RelaySettingsPaneBuilder`, `RelayExtensionController`, `RelayExtension`).
+  - Migrated all settings from Unison's `GeneralSettingsView` and `SecuritySettingsView` plus multi-device pairing/management into declarative SDUI v2 (`extension_header` with `Enable` toggle & grouped permissions, live PNG QR code pairing, per-device rename/default/ring/forget, Mac fingerprint + copy, receive folder & ask-each-time, notification forwarding & Muted Apps form subpage, clipboard sync/history, mirroring quality/FPS/audio/latency/keep-on-top, and incoming calls), plus upstream MIT `Venu005/unison` Credits metadata.
+  - Added root `extension-manifest.json` (`com.archipelago.relay`, `AGPL-3.0-or-later`) and CI packaging workflows (`.github/workflows/package.yml`, `.gitlab-ci.yml`).
+- **Why:** Package Relay as a standalone out-of-process Archipelago extension with full settings parity and Store distribution readiness (`anuragdeshpande/archipelago-universal#206`).
+- **Verified:** `swift test --package-path mac/MacDroidCore` (377/377 `MacDroidCoreTests`, 8/8 `RelayCoreTests`, 2/2 `RelayExtensionTests` passed with 0 warnings); live cross-repo `RelayExtension` process verified via `SurfaceCoreTests` in `archipelago-universal`.
+
 ## 2026-11-30 — Relay: Full CLI, Local Control API & SurfaceCommandRegistry bridge (#205) (main)
 - **What:**
   - Added `RelayCore/Control/` (`RelayControlProtocol`, `RelayControlServer`, `RelayControlClient`): bearer-authenticated loopback HTTP JSON server (`control.json` mode `0600`), `/v1/health`, `/v1/status`, `/v1/devices`, `/v1/events/recent`, and `/v1/command`.
