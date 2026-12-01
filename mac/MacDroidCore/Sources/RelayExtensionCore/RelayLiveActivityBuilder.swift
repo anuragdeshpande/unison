@@ -70,7 +70,8 @@ public enum RelayLiveActivityBuilder {
         multiDevice: Bool,
         posted: NotificationPosted,
         tokens: RelayNotificationActionTokens,
-        previewMode: NotificationPreviewMode = .partial
+        previewMode: NotificationPreviewMode = .partial,
+        appIconPath: String? = nil
     ) -> [String: Any] {
         let activityId = notificationActivityId(deviceId: deviceId, key: posted.key)
         let compactApp = multiDevice ? "\(posted.appName) · \(deviceName)" : posted.appName
@@ -167,7 +168,12 @@ public enum RelayLiveActivityBuilder {
             "id": activityId,
             "presentation_mode": previewMode.rawValue,
             "duration_seconds": durationSeconds,
-            "leading": compactPair(id: "\(activityId)_lead", icon: "bell.badge.fill", text: compactApp),
+            "leading": compactPair(
+                id: "\(activityId)_lead",
+                icon: "bell.badge.fill",
+                iconFilePath: appIconPath,
+                text: compactApp
+            ),
             "trailing": compactText(id: "\(activityId)_trail", text: titlePreview),
             "expanded": verticalStack(id: "\(activityId)_exp", children: detailChildren),
         ]
@@ -267,15 +273,27 @@ public enum RelayLiveActivityBuilder {
         ]
     }
 
-    static func compactPair(id: String, icon: String, text: String) -> [String: Any] {
-        [
+    static func compactPair(id: String, icon: String, iconFilePath: String? = nil, text: String) -> [String: Any] {
+        let imageSource: [String: Any]
+        var imageNode: [String: Any] = ["type": "image", "id": "\(id)_icon"]
+        if let iconFilePath, !iconFilePath.isEmpty {
+            imageSource = ["kind": "file", "url": iconFilePath, "name": icon]
+            imageNode["width"] = 18.0
+            imageNode["height"] = 18.0
+            imageNode["corner_radius"] = 4.0
+        } else {
+            imageSource = ["kind": "system_symbol", "name": icon]
+        }
+        imageNode["source"] = imageSource
+
+        return [
             "type": "container",
             "id": id,
             "axis": "horizontal",
             "alignment": "center",
             "spacing": 4.0,
             "children": [
-                ["type": "image", "id": "\(id)_icon", "source": ["kind": "system_symbol", "name": icon]],
+                imageNode,
                 compactText(id: "\(id)_txt", text: text),
             ],
         ]

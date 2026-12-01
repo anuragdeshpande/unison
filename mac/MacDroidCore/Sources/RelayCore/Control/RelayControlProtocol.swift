@@ -186,6 +186,8 @@ public enum RelayControlResultPayload: Codable, Equatable, Sendable {
     case queuedTransfers([String: [String]])
     case transfers([String: TransferSummaryDTO])
     case notifications([String: NotificationSummaryDTO])
+    case appIcon(RelayAppIconSnapshot?)
+    case appIcons(deviceId: String, icons: [RelayAppIconSnapshot])
     case clipboard([String: ClipboardSummaryDTO])
     case clipboardImageSent([String: Bool])
     case calls([String: CallSummaryDTO])
@@ -232,6 +234,10 @@ public enum RelayControlResultPayload: Codable, Equatable, Sendable {
                 }
                 return NotificationSummaryDTO(connected: state.connected, count: state.count, items: items, apps: state.apps)
             })
+        case .appIcon(let icon):
+            return .appIcon(icon)
+        case .appIcons(let deviceId, let icons):
+            return .appIcons(deviceId: deviceId, icons: icons)
         case .clipboard(let map):
             return .clipboard(map.mapValues {
                 ClipboardSummaryDTO(

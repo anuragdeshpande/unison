@@ -84,6 +84,42 @@ public actor PhoneNotifications {
 
     public func entry(key: String) -> NotificationEntry? { store.entry(key: key) }
 
+    public func iconURL(forHash hash: String) -> URL? {
+        icons.url(for: hash)
+    }
+
+    public func iconHash(forPackage packageName: String) -> String? {
+        if let app = apps.first(where: { $0.packageName == packageName && IconCache.isValid(hash: $0.iconHash) }) {
+            return app.iconHash
+        }
+        if let group = store.groups.first(where: { $0.packageName == packageName && IconCache.isValid(hash: $0.iconHash) }) {
+            return group.iconHash
+        }
+        return nil
+    }
+
+    public func iconURL(forPackage packageName: String) -> URL? {
+        guard let hash = iconHash(forPackage: packageName) else { return nil }
+        return icons.url(for: hash)
+    }
+
+    public func cachedAppIcons() -> [(packageName: String, appName: String, iconHash: String, url: URL)] {
+        var seenPackages: Set<String> = []
+        var items: [(packageName: String, appName: String, iconHash: String, url: URL)] = []
+
+        for app in apps where IconCache.isValid(hash: app.iconHash) {
+            if let url = icons.url(for: app.iconHash), seenPackages.insert(app.packageName).inserted {
+                items.append((app.packageName, app.appName, app.iconHash, url))
+            }
+        }
+        for group in store.groups where IconCache.isValid(hash: group.iconHash) {
+            if let url = icons.url(for: group.iconHash), seenPackages.insert(group.packageName).inserted {
+                items.append((group.packageName, group.appName, group.iconHash, url))
+            }
+        }
+        return items
+    }
+
     /// The Mac's "Show phone notifications" setting. Off: incoming notifications are ignored.
     public func setEnabled(_ on: Bool) { enabled = on }
 

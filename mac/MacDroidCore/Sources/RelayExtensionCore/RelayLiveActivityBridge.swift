@@ -49,6 +49,10 @@ extension RelayExtensionController {
             let muteToken = registerLiveAction(.muteNotificationApp(deviceId: event.deviceId, packageName: posted.packageName, activityId: activityId), prefix: "relay.notif.mute")
             let dismissToken = registerLiveAction(.dismissNotification(deviceId: event.deviceId, key: posted.key, activityId: activityId), prefix: "relay.notif.dismiss")
 
+            let appIconPath = await entity?.resolveAppIcon(
+                packageName: posted.packageName,
+                iconHash: posted.iconHash
+            )?.filePath
             let payload = RelayLiveActivityBuilder.notificationActivity(
                 deviceId: event.deviceId,
                 deviceName: event.deviceName,
@@ -60,7 +64,8 @@ extension RelayExtensionController {
                     muteActionId: muteToken,
                     dismissActionId: dismissToken
                 ),
-                previewMode: policy.notificationPreviewMode
+                previewMode: policy.notificationPreviewMode,
+                appIconPath: appIconPath
             )
             try? writer.sendEvent(method: "set_live_activity", payload: payload)
 
@@ -298,13 +303,20 @@ extension RelayExtensionController {
             let policy = await entity?.record.policy ?? settingsStore.current.defaultPolicy
             let rawMode = (payload["preview_mode"] as? String)?.lowercased()
             let previewMode = rawMode.flatMap(NotificationPreviewMode.init(rawValue:)) ?? policy.notificationPreviewMode
+            let simIconPath: String?
+            if let explicitPath = payload["icon_path"] as? String, !explicitPath.isEmpty {
+                simIconPath = explicitPath
+            } else {
+                simIconPath = await entity?.resolveAppIcon(packageName: posted.packageName, iconHash: posted.iconHash)?.filePath
+            }
             let activity = RelayLiveActivityBuilder.notificationActivity(
                 deviceId: deviceId,
                 deviceName: deviceName,
                 multiDevice: (payload["multi_device"] as? Bool) ?? true,
                 posted: posted,
                 tokens: tokens,
-                previewMode: previewMode
+                previewMode: previewMode,
+                appIconPath: simIconPath
             )
             try? writer.sendEvent(method: "set_live_activity", payload: activity)
 

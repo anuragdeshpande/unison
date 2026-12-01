@@ -19,6 +19,7 @@ extension RelayExtensionController {
         var activeExtras: PhoneExtrasState?
         var activeMirror: MirrorState?
         var notifications: [NotificationPosted] = []
+        var notificationIconPaths: [String: String] = [:]
         var clipboardItems: [ClipboardItem] = []
         var recentTransfers: [TransferRecord] = []
         var callsState: CallsState?
@@ -48,6 +49,11 @@ extension RelayExtensionController {
             activeExtras = await entity.extras.state
             activeMirror = await entity.mirror.state
             notifications = await entity.notifications.state.groups.flatMap(\.entries).map(\.posted)
+            for posted in notifications {
+                if let resolved = await entity.resolveAppIcon(packageName: posted.packageName, iconHash: posted.iconHash) {
+                    notificationIconPaths[posted.key] = resolved.filePath
+                }
+            }
             clipboardItems = await entity.clipboard.state.items
             let transferSnap = await entity.transfers.snapshot
             var mergedById: [String: TransferRecord] = [:]
@@ -86,6 +92,7 @@ extension RelayExtensionController {
             activeExtras: activeExtras,
             activeMirror: activeMirror,
             notifications: notifications,
+            notificationIconPaths: notificationIconPaths,
             clipboardItems: clipboardItems,
             recentTransfers: recentTransfers,
             callsState: callsState,

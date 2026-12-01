@@ -102,6 +102,8 @@ public enum RelayCommand: Codable, Equatable, Sendable {
     case retryTransfer(deviceId: String, transferId: String)
 
     case listNotifications(target: DeviceTarget)
+    case getAppIcon(deviceId: String, packageName: String?, iconHash: String?, includeDataURL: Bool)
+    case listAppIcons(deviceId: String)
     case replyNotification(deviceId: String, key: String, text: String)
     case triggerNotificationAction(deviceId: String, key: String, actionIndex: Int)
     case dismissNotification(deviceId: String, key: String)
@@ -160,6 +162,8 @@ public enum RelayCommandResult: Equatable, Sendable {
     case queuedTransfers([String: [String]])
     case transfers([String: TransferSnapshot])
     case notifications([String: PhoneNotificationsState])
+    case appIcon(RelayAppIconSnapshot?)
+    case appIcons(deviceId: String, icons: [RelayAppIconSnapshot])
     case clipboard([String: ClipboardState])
     case clipboardImageSent([String: Bool])
     case calls([String: CallsState])

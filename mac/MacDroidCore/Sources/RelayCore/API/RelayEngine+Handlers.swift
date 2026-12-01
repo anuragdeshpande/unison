@@ -53,7 +53,7 @@ extension RelayEngine {
         case .sendFiles, .listTransfers, .cancelTransfer, .retryTransfer:
             return try await executeTransferCommand(command)
 
-        case .listNotifications, .replyNotification, .triggerNotificationAction,
+        case .listNotifications, .getAppIcon, .listAppIcons, .replyNotification, .triggerNotificationAction,
              .dismissNotification, .clearAllNotifications, .muteNotificationApp:
             return try await executeNotificationCommand(command)
 
@@ -129,6 +129,14 @@ extension RelayEngine {
                 result[entity.id] = await entity.notifications.state
             }
             return .notifications(result)
+
+        case .getAppIcon(let deviceId, let packageName, let iconHash, let includeDataURL):
+            let entity = try await requireEntity(deviceId)
+            return .appIcon(await entity.resolveAppIcon(packageName: packageName, iconHash: iconHash, includeDataURL: includeDataURL))
+
+        case .listAppIcons(let deviceId):
+            let entity = try await requireEntity(deviceId)
+            return .appIcons(deviceId: deviceId, icons: await entity.listAppIcons())
 
         case .replyNotification(let deviceId, let key, let text):
             let entity = try await requireEntity(deviceId)

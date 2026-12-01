@@ -323,4 +323,126 @@ final class RelayLiveActivityTests: XCTestCase {
 
         await controller.stop()
     }
+
+    func testStandardAppIconAPICachesResolvesAndWiresIntoNotificationsAndDock() async throws {
+        let stateRoot = try makeTempDir()
+        let phone = DeviceRecord(id: "phone-icon", fingerprint: "fp-icon", name: "Pixel 9", model: "Pixel 9")
+        let store = InMemoryDeviceStore(devices: [phone], defaultDeviceId: "phone-icon")
+        let identity = try Identity.generate(commonName: "Relay Icon Test")
+        let engine = RelayEngine(
+            store: store,
+            macName: "Relay Icon Test",
+            appVersion: "0.1.0",
+            stateRoot: stateRoot,
+            hostFingerprint: identity.fingerprint
+        )
+        let sim = SimulatedTransportAdapter(registry: engine.registry)
+        await engine.addAdapter(sim)
+
+        let capture = makeFrameCapture()
+        let controller = RelayExtensionController(
+            engine: engine,
+            stateRoot: stateRoot,
+            writer: capture.writer,
+            networkEnabled: true,
+            startControlServer: false,
+            copyToPasteboard: { _ in }
+        )
+
+        try await controller.start()
+        _ = try capture.popAll()
+
+        let peer = try await sim.connect(fingerprint: "fp-icon", deviceName: "Pixel 9")
+        try await Task.sleep(for: .milliseconds(40))
+        _ = try capture.popAll()
+
+        // 1x1 valid PNG base64
+        let samplePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        let sampleHash = "0123456789abcdef"
+
+        try peer.sendToMac(.notificationIcon(NotificationIcon(hash: sampleHash, png: samplePNG)))
+        try peer.sendToMac(.notificationPosted(NotificationPosted(
+            key: "notif-icon-1",
+            packageName: "com.whatsapp",
+            appName: "WhatsApp",
+            title: "Sam",
+            text: "Icon test",
+            postedAt: 1_700_000_000_000,
+            actions: [NotificationButton(index: 0, title: "Reply")],
+            canReply: true,
+            iconHash: sampleHash,
+            isUpdate: false
+        )))
+        try await Task.sleep(for: .milliseconds(60))
+
+        // Verify RelayEngine Layer 1 getAppIcon & listAppIcons standard API
+        guard case .appIcon(let iconSnap) = try await engine.execute(.getAppIcon(
+            deviceId: "phone-icon",
+            packageName: "com.whatsapp",
+            iconHash: nil,
+            includeDataURL: true
+        )), let resolvedIcon = iconSnap else {
+            return XCTFail("Expected cached RelayAppIconSnapshot for com.whatsapp")
+        }
+        XCTAssertEqual(resolvedIcon.iconHash, sampleHash)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: resolvedIcon.filePath))
+        XCTAssertEqual(resolvedIcon.dataURL, "data:image/png;base64,\(samplePNG)")
+
+        guard case .appIcons(_, let listed) = try await engine.execute(.listAppIcons(deviceId: "phone-icon")) else {
+            return XCTFail("Expected listAppIcons result")
+        }
+        XCTAssertEqual(listed.count, 1)
+        XCTAssertEqual(listed.first?.packageName, "com.whatsapp")
+
+        // Verify set_live_activity notification payload references cached file icon
+        let notifFrames = try capture.popAll().filter { ($0["method"] as? String) == "set_live_activity" }
+        let notifPayload = try XCTUnwrap(notifFrames.last?["payload"] as? [String: Any])
+        let leading = try XCTUnwrap(notifPayload["leading"] as? [String: Any])
+        let leadChildren = try XCTUnwrap(leading["children"] as? [[String: Any]])
+        let imageNode = try XCTUnwrap(leadChildren.first(where: { ($0["type"] as? String) == "image" }))
+        let source = try XCTUnwrap(imageNode["source"] as? [String: Any])
+        XCTAssertEqual(source["kind"] as? String, "file")
+        XCTAssertEqual(source["url"] as? String, resolvedIcon.filePath)
+
+        // Verify Dock Widget Notifications tab renders app icon node
+        let dockPosted = NotificationPosted(
+            key: "notif-icon-1",
+            packageName: "com.whatsapp",
+            appName: "WhatsApp",
+            title: "Sam",
+            text: "Icon test",
+            postedAt: 1_700_000_000_000,
+            actions: [],
+            canReply: false,
+            iconHash: sampleHash,
+            isUpdate: false
+        )
+        let deviceSnap = try await engine.currentSnapshots().first!
+        let dockSpec = RelayDockWidgetBuilder.buildSpec(from: RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [deviceSnap],
+            selectedDeviceId: deviceSnap.id,
+            activeTab: .notifications,
+            notifications: [dockPosted],
+            notificationIconPaths: [dockPosted.key: resolvedIcon.filePath]
+        ))
+        let dockJSON = String(
+            data: try JSONSerialization.data(withJSONObject: dockSpec, options: [.withoutEscapingSlashes]),
+            encoding: .utf8
+        ) ?? ""
+        XCTAssertTrue(dockJSON.contains("relay_dock_notif_icon_"))
+        XCTAssertTrue(dockJSON.contains(resolvedIcon.filePath))
+
+        // Verify RelayCLIParser standard commands for apps & icon
+        let appsOp = try RelayCLIParser.parse(["apps", "phone-icon"])
+        guard case .command(.listAppIcons(deviceId: "phone-icon"), _, _) = appsOp else {
+            return XCTFail("Expected listAppIcons CLI parse")
+        }
+        let iconOp = try RelayCLIParser.parse(["icon", "phone-icon", "com.whatsapp", "--data-url"])
+        guard case .command(.getAppIcon(deviceId: "phone-icon", packageName: "com.whatsapp", iconHash: nil, includeDataURL: true), _, _) = iconOp else {
+            return XCTFail("Expected getAppIcon CLI parse")
+        }
+
+        await controller.stop()
+    }
 }

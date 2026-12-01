@@ -59,6 +59,8 @@ public enum RelayCLIParser {
       devices list | default <id> | rename <id> <alias> | forget <id>
       files send <path...> | list | cancel <deviceId> <transferId> | retry <deviceId> <transferId>
       notifications list | reply <deviceId> <key> <text> | action <deviceId> <key> <idx> | dismiss <deviceId> <key> | clear | mute <deviceId> <pkg> <on|off>
+      apps <deviceId>
+      icon <deviceId> <package-or-hash> [--data-url]
       clipboard send <text> | send-image <path> | history | copy <deviceId> <itemId> | resend <deviceId> <itemId> | clear
       calls list | answer <deviceId> <callId> | decline <deviceId> <callId> | hangup <deviceId> <callId> | dial <number> | clear-notice <deviceId>
       ring start | stop
@@ -136,6 +138,28 @@ public enum RelayCLIParser {
             return .command(command: try parseFiles(rest, target: target), stateDir: stateDir, json: json)
         case "notifications":
             return .command(command: try parseNotifications(rest, target: target), stateDir: stateDir, json: json)
+        case "apps":
+            guard rest.count >= 1 else {
+                throw RelayCLIError.invalidArguments("Usage: relay apps <deviceId>")
+            }
+            return .command(command: .listAppIcons(deviceId: rest[0]), stateDir: stateDir, json: json)
+        case "icon":
+            guard rest.count >= 2 else {
+                throw RelayCLIError.invalidArguments("Usage: relay icon <deviceId> <package-or-hash> [--data-url]")
+            }
+            let identifier = rest[1]
+            let includeDataURL = rest.contains("--data-url")
+            let isHexHash = IconCache.isValid(hash: identifier)
+            return .command(
+                command: .getAppIcon(
+                    deviceId: rest[0],
+                    packageName: isHexHash ? nil : identifier,
+                    iconHash: isHexHash ? identifier : nil,
+                    includeDataURL: includeDataURL
+                ),
+                stateDir: stateDir,
+                json: json
+            )
         case "clipboard":
             return .command(command: try parseClipboard(rest, target: target), stateDir: stateDir, json: json)
         case "calls":

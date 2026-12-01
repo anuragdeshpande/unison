@@ -28,6 +28,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
     public let activeExtras: PhoneExtrasState?
     public let activeMirror: MirrorState?
     public let notifications: [NotificationPosted]
+    public let notificationIconPaths: [String: String]
     public let clipboardItems: [ClipboardItem]
     public let recentTransfers: [TransferRecord]
     public let callsState: CallsState?
@@ -65,6 +66,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         activeExtras: PhoneExtrasState? = nil,
         activeMirror: MirrorState? = nil,
         notifications: [NotificationPosted] = [],
+        notificationIconPaths: [String: String] = [:],
         clipboardItems: [ClipboardItem] = [],
         recentTransfers: [TransferRecord] = [],
         callsState: CallsState? = nil,
@@ -101,6 +103,7 @@ public struct RelayDockWidgetSnapshot: Equatable, Sendable {
         self.activeExtras = activeExtras
         self.activeMirror = activeMirror
         self.notifications = notifications
+        self.notificationIconPaths = notificationIconPaths
         self.clipboardItems = clipboardItems
         self.recentTransfers = recentTransfers
         self.callsState = callsState

@@ -151,13 +151,22 @@ extension RelayDockWidgetBuilder {
             ]]
         }
         var nodes: [[String: Any]] = snapshot.notifications.prefix(5).map { posted in
-            [
+            let iconPath = snapshot.notificationIconPaths[posted.key]
+            var row: [String: Any] = [
                 "type": "list_row",
                 "id": "relay_dock_notif_\(posted.key)",
                 "title": posted.title.isEmpty ? posted.appName : posted.title,
                 "subtitle": posted.text.isEmpty ? posted.appName : "\(posted.appName) · \(posted.text)",
-                "icon": "bell.badge",
-                "leading": [[String: Any]](),
+                "leading": iconPath.map { path in
+                    [[
+                        "type": "image",
+                        "id": "relay_dock_notif_icon_\(posted.key)",
+                        "source": ["kind": "file", "url": path],
+                        "width": 24.0,
+                        "height": 24.0,
+                        "corner_radius": 6.0,
+                    ]]
+                } ?? [[String: Any]](),
                 "trailing": [[
                     "type": "button",
                     "id": "relay_dock_notif_dismiss_\(posted.key)",
@@ -166,6 +175,10 @@ extension RelayDockWidgetBuilder {
                     "style": "secondary",
                 ]],
             ]
+            if iconPath == nil {
+                row["icon"] = "bell.badge"
+            }
+            return row
         }
         nodes.append([
             "type": "button",

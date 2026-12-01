@@ -204,6 +204,22 @@ enum RelayCLI {
                     print("\(mark) \(d.displayName) [\(d.id)] (\(d.platform.rawValue), \(conn), battery \(bat))")
                 }
             }
+        case .appIcon(let icon):
+            if let icon {
+                let name = icon.appName ?? icon.packageName ?? icon.iconHash
+                print("\(name): \(icon.filePath) (hash=\(icon.iconHash))")
+            } else {
+                print("App icon not cached.")
+            }
+        case .appIcons(_, let icons):
+            if icons.isEmpty {
+                print("No cached app icons.")
+            } else {
+                for icon in icons {
+                    let name = icon.appName ?? icon.packageName ?? icon.iconHash
+                    print("\(name) [\(icon.packageName ?? icon.iconHash)] -> \(icon.filePath)")
+                }
+            }
         default:
             if let data = try? JSONEncoder().encode(payload) {
                 print(String(decoding: data, as: UTF8.self))

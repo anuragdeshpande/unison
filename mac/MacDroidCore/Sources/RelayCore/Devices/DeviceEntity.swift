@@ -375,6 +375,54 @@ public actor DeviceEntity {
         onStateChange()
     }
 
+    public func resolveAppIcon(
+        packageName: String? = nil,
+        iconHash: String? = nil,
+        includeDataURL: Bool = false
+    ) async -> RelayAppIconSnapshot? {
+        var resolvedHash: String?
+        var resolvedURL: URL?
+        if let iconHash, !iconHash.isEmpty, let url = await notifications.iconURL(forHash: iconHash) {
+            resolvedHash = iconHash
+            resolvedURL = url
+        } else if let packageName, !packageName.isEmpty,
+                  let hash = await notifications.iconHash(forPackage: packageName),
+                  let url = await notifications.iconURL(forHash: hash) {
+            resolvedHash = hash
+            resolvedURL = url
+        }
+        guard let resolvedHash, let resolvedURL else { return nil }
+
+        let state = await notifications.state
+        let appName = packageName.flatMap { pkg in
+            state.apps.first(where: { $0.packageName == pkg })?.appName
+                ?? state.groups.first(where: { $0.packageName == pkg })?.appName
+        }
+
+        return RelayAppIconSnapshot(
+            deviceId: id,
+            packageName: packageName,
+            appName: appName,
+            iconHash: resolvedHash,
+            filePath: resolvedURL.path(percentEncoded: false),
+            dataURL: includeDataURL ? RelayAppIconSnapshot.loadDataURL(from: resolvedURL) : nil
+        )
+    }
+
+    public func listAppIcons(includeDataURL: Bool = false) async -> [RelayAppIconSnapshot] {
+        let entries = await notifications.cachedAppIcons()
+        return entries.map { entry in
+            RelayAppIconSnapshot(
+                deviceId: id,
+                packageName: entry.packageName,
+                appName: entry.appName,
+                iconHash: entry.iconHash,
+                filePath: entry.url.path(percentEncoded: false),
+                dataURL: includeDataURL ? RelayAppIconSnapshot.loadDataURL(from: entry.url) : nil
+            )
+        }
+    }
+
     private func emit(_ kind: RelayEventKind) {
         onEvent(
             RelayEvent(

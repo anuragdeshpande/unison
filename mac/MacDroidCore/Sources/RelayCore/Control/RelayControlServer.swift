@@ -175,6 +175,58 @@ public final class RelayControlServer: @unchecked Sendable {
             return try Self.jsonResponse(RelayControlResponse(ok: true, result: .from(res)))
         }
 
+        router.get("/v1/devices/:deviceId/app-icons") { _, context -> Response in
+            let deviceId = context.parameters.get("deviceId") ?? ""
+            do {
+                let res = try await engine.execute(.listAppIcons(deviceId: deviceId))
+                return try Self.jsonResponse(RelayControlResponse(ok: true, result: .from(res)))
+            } catch {
+                return try Self.jsonResponse(
+                    RelayControlResponse(ok: false, error: error.localizedDescription),
+                    status: .badRequest
+                )
+            }
+        }
+
+        router.get("/v1/devices/:deviceId/app-icon") { request, context -> Response in
+            let deviceId = context.parameters.get("deviceId") ?? ""
+            let queryItems = URLComponents(string: "http://localhost" + request.uri.string)?.queryItems ?? []
+            let packageName = queryItems.first(where: { $0.name == "package" })?.value
+            let iconHash = queryItems.first(where: { $0.name == "hash" })?.value
+            let format = queryItems.first(where: { $0.name == "format" })?.value?.lowercased() ?? "json"
+            let includeDataURL = queryItems.first(where: { $0.name == "data_url" })?.value == "true"
+
+            do {
+                let res = try await engine.execute(.getAppIcon(
+                    deviceId: deviceId,
+                    packageName: packageName,
+                    iconHash: iconHash,
+                    includeDataURL: includeDataURL && format != "png"
+                ))
+                guard case .appIcon(let iconSnapshot) = res, let icon = iconSnapshot else {
+                    return try Self.jsonResponse(
+                        RelayControlResponse(ok: false, error: "App icon not cached"),
+                        status: .notFound
+                    )
+                }
+                if format == "png",
+                   let data = try? Data(contentsOf: URL(fileURLWithPath: icon.filePath)),
+                   !data.isEmpty {
+                    return Response(
+                        status: .ok,
+                        headers: [.contentType: "image/png"],
+                        body: .init(byteBuffer: ByteBuffer(bytes: data))
+                    )
+                }
+                return try Self.jsonResponse(RelayControlResponse(ok: true, result: .appIcon(icon)))
+            } catch {
+                return try Self.jsonResponse(
+                    RelayControlResponse(ok: false, error: error.localizedDescription),
+                    status: .badRequest
+                )
+            }
+        }
+
         router.get("/v1/events/recent") { _, _ -> Response in
             let items = recentBox.withLockedValue { $0 }
             return try Self.jsonResponse(items)
