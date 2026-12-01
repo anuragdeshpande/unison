@@ -13,8 +13,24 @@ extension RelayExtensionController {
         await entity.photos.refreshIfNeeded()
         let items = await entity.photos.state.items
         if !items.isEmpty {
-            await entity.photos.requestThumbnails(Array(items.prefix(18).map(\.id)))
+            let visibleIds = Array(items.prefix(dockPhotoVisibleLimit).map(\.id))
+            await requestThumbnailsInBatches(visibleIds, photosClient: entity.photos)
         }
+    }
+
+    func loadMoreDockPhotos(deviceId: String) async {
+        dockPhotoVisibleLimit += 60
+        guard let entity = await engine.registry.entity(id: deviceId) else { return }
+        let state = await entity.photos.state
+        if dockPhotoVisibleLimit > state.items.count && state.hasMore {
+            await entity.photos.loadMore()
+        }
+        let updatedItems = await entity.photos.state.items
+        if !updatedItems.isEmpty {
+            let visibleIds = Array(updatedItems.prefix(dockPhotoVisibleLimit).map(\.id))
+            await requestThumbnailsInBatches(visibleIds, photosClient: entity.photos)
+        }
+        try? await publishDockWidget()
     }
 
     func ensurePhotoObservationStarted(for entity: DeviceEntity) async {
@@ -31,10 +47,12 @@ extension RelayExtensionController {
                 group.addTask {
                     for await state in states {
                         if Task.isCancelled { break }
+                        let limit = await self.dockPhotoVisibleLimit
                         if state.supported && state.items.isEmpty && !state.loading {
                             await photosClient.refreshIfNeeded()
                         } else if !state.items.isEmpty {
-                            await photosClient.requestThumbnails(Array(state.items.prefix(18).map(\.id)))
+                            let targetIds = Array(state.items.prefix(limit).map(\.id))
+                            await self.requestThumbnailsInBatches(targetIds, photosClient: photosClient)
                             await self.prefetchOriginalsForDrag(Array(state.items.prefix(6)), entity: entity)
                         }
                         await self.schedulePhotoDockRefresh()
@@ -47,6 +65,17 @@ extension RelayExtensionController {
                     }
                 }
             }
+        }
+    }
+
+    private func requestThumbnailsInBatches(_ ids: [String], photosClient: PhotosClient) async {
+        let batchSize = PhotosClient.thumbBatch
+        guard !ids.isEmpty else { return }
+        var index = 0
+        while index < ids.count {
+            let end = min(index + batchSize, ids.count)
+            await photosClient.requestThumbnails(Array(ids[index..<end]))
+            index = end
         }
     }
 
@@ -70,11 +99,13 @@ extension RelayExtensionController {
         }
     }
 
-    func collectDockPhotoState(for entity: DeviceEntity) async -> (count: Int, loading: Bool, accessDenied: Bool, tiles: [RelayDockPhotoTile]) {
+    func collectDockPhotoState(
+        for entity: DeviceEntity
+    ) async -> (count: Int, loading: Bool, accessDenied: Bool, hasMore: Bool, tiles: [RelayDockPhotoTile]) {
         let state = await entity.photos.state
         var tiles: [RelayDockPhotoTile] = []
 
-        for item in state.items.prefix(18) {
+        for item in state.items.prefix(dockPhotoVisibleLimit) {
             guard let thumbURL = await entity.photos.cachedThumbnailURL(for: item.id) else {
                 continue
             }
@@ -93,6 +124,7 @@ extension RelayExtensionController {
             ))
         }
 
+        var diskTotal = 0
         if tiles.isEmpty {
             let thumbsDir = await entity.stateDirectory.appending(path: "PhotoThumbs", directoryHint: .isDirectory)
             if let files = try? FileManager.default.contentsOfDirectory(
@@ -107,7 +139,8 @@ extension RelayExtensionController {
                         let rd = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                         return ld > rd
                     }
-                for file in sorted.prefix(18) {
+                diskTotal = sorted.count
+                for file in sorted.prefix(dockPhotoVisibleLimit) {
                     let id = file.deletingPathExtension().lastPathComponent
                     let thumbPath = file.path(percentEncoded: false)
                     let dragPath = ensureNamedDragAlias(photoId: id, name: file.lastPathComponent, sourceURL: file) ?? thumbPath
@@ -122,7 +155,9 @@ extension RelayExtensionController {
         }
 
         let accessDenied = (state.access == .some(.none))
-        return (max(state.items.count, tiles.count), state.loading, accessDenied, tiles)
+        let totalCount = max(state.items.count, max(diskTotal, tiles.count))
+        let hasMore = totalCount > tiles.count || state.hasMore
+        return (totalCount, state.loading, accessDenied, hasMore, tiles)
     }
 
     func openDockPhotoPreview(deviceId: String, photoId: String) async {

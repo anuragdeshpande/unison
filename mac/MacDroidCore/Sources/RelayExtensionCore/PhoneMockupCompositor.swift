@@ -4,8 +4,8 @@ import Foundation
 import MacDroidCore
 import RelayCore
 
-/// Renders and caches a portrait phone mockup PNG compositing either the cached external
-/// `pixelsign/html5-device-mockups` bezel or a titanium chassis frame with the phone's live wallpaper.
+/// Renders and caches a portrait phone mockup PNG compositing either a cached external
+/// `jamesjingyi/mockup-device-frames` bezel or a thin titanium chassis frame with the phone's live wallpaper.
 public enum PhoneMockupCompositor {
     public static func defaultCacheDirectory() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -34,6 +34,7 @@ public enum PhoneMockupCompositor {
         }()
         let hasMockup = mockupLocalPath.map { fm.fileExists(atPath: $0) } ?? false
         let signature = [
+            "v2",
             deviceId,
             slug,
             hasMockup ? (mockupLocalPath ?? "") : "fallback",
@@ -111,33 +112,121 @@ public enum PhoneMockupCompositor {
         let canvas = CGRect(x: 0, y: 0, width: width, height: height)
         cg.clear(canvas)
 
-        let screenRect: CGRect
-        let screenCornerRadius: CGFloat
         if let path = mockupLocalPath, let bezelImage = loadCGImage(at: path) {
             let bezelRect = aspectFitRect(
                 imageSize: CGSize(width: bezelImage.width, height: bezelImage.height),
                 in: canvas.insetBy(dx: 4, dy: 4)
             )
-            cg.draw(bezelImage, in: bezelRect)
-            (screenRect, screenCornerRadius) = screenAperture(for: slug, in: bezelRect)
+            if let transparentScreen = detectTransparentScreenAperture(in: bezelImage, bezelRect: bezelRect, slug: slug) {
+                // Modern frame PNGs have transparent screen interiors: draw wallpaper first, then composite hardware bezel over it.
+                drawWallpaper(
+                    in: cg,
+                    rect: transparentScreen.rect,
+                    cornerRadius: transparentScreen.cornerRadius,
+                    wallpaperImagePath: wallpaperImagePath,
+                    primaryHex: primaryHex,
+                    secondaryHex: secondaryHex
+                )
+                cg.interpolationQuality = .high
+                cg.draw(bezelImage, in: bezelRect)
+            } else {
+                cg.interpolationQuality = .high
+                cg.draw(bezelImage, in: bezelRect)
+                let (screenRect, screenRadius) = fallbackOpaqueAperture(for: slug, in: bezelRect)
+                drawWallpaper(
+                    in: cg,
+                    rect: screenRect,
+                    cornerRadius: screenRadius,
+                    wallpaperImagePath: wallpaperImagePath,
+                    primaryHex: primaryHex,
+                    secondaryHex: secondaryHex
+                )
+                drawScreenCameraPill(in: cg, screenRect: screenRect, slug: slug)
+            }
         } else {
             let chassisRect = CGRect(x: 10, y: 6, width: CGFloat(width - 20), height: CGFloat(height - 12))
             drawFallbackChassis(in: cg, rect: chassisRect)
-            screenRect = chassisRect.insetBy(dx: 8, dy: 10)
-            screenCornerRadius = 16
+            let screenRect = chassisRect.insetBy(dx: 5, dy: 6)
+            drawWallpaper(
+                in: cg,
+                rect: screenRect,
+                cornerRadius: 18,
+                wallpaperImagePath: wallpaperImagePath,
+                primaryHex: primaryHex,
+                secondaryHex: secondaryHex
+            )
+            drawScreenCameraPill(in: cg, screenRect: screenRect, slug: slug)
         }
 
-        drawWallpaper(
-            in: cg,
-            rect: screenRect,
-            cornerRadius: screenCornerRadius,
-            wallpaperImagePath: wallpaperImagePath,
-            primaryHex: primaryHex,
-            secondaryHex: secondaryHex
-        )
-        drawScreenCameraPill(in: cg, screenRect: screenRect, slug: slug)
-
         return rep.representation(using: .png, properties: [:])
+    }
+
+    private static func detectTransparentScreenAperture(
+        in image: CGImage,
+        bezelRect: CGRect,
+        slug: String
+    ) -> (rect: CGRect, cornerRadius: CGFloat)? {
+        let w = image.width
+        let h = image.height
+        guard w >= 16, h >= 16 else { return nil }
+
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return nil
+        }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        func alpha(_ x: Int, _ y: Int) -> UInt8 {
+            pixels[(y * w + x) * 4 + 3]
+        }
+
+        let cx = w / 2
+        let cy = h / 2
+        guard alpha(cx, cy) < 25 else { return nil }
+
+        var left = cx
+        while left > 0 && alpha(left - 1, cy) < 25 { left -= 1 }
+        var right = cx
+        while right < w - 1 && alpha(right + 1, cy) < 25 { right += 1 }
+
+        let holeW = right - left + 1
+        guard holeW >= w / 3 else { return nil }
+
+        // Scan vertically off-center so Dynamic Island or punch-hole camera doesn't stop the scan prematurely.
+        let sampleX1 = left + holeW / 4
+        let sampleX2 = right - holeW / 4
+        var top = cy
+        while top > 0 && (alpha(sampleX1, top - 1) < 25 || alpha(sampleX2, top - 1) < 25) { top -= 1 }
+        var bot = cy
+        while bot < h - 1 && (alpha(sampleX1, bot + 1) < 25 || alpha(sampleX2, bot + 1) < 25) { bot += 1 }
+
+        let holeH = bot - top + 1
+        guard holeH >= h / 2 else { return nil }
+
+        // Slight 1px bleed under inner bezel edge prevents hairline seams around curved OLED corners.
+        let nx = CGFloat(max(0, left - 2)) / CGFloat(w)
+        let nw = CGFloat(min(w - max(0, left - 2), holeW + 4)) / CGFloat(w)
+        let nyBottom = CGFloat(max(0, h - 1 - bot - 2)) / CGFloat(h)
+        let nh = CGFloat(min(h, holeH + 4)) / CGFloat(h)
+
+        let rect = CGRect(
+            x: bezelRect.minX + bezelRect.width * nx,
+            y: bezelRect.minY + bezelRect.height * nyBottom,
+            width: bezelRect.width * nw,
+            height: bezelRect.height * nh
+        )
+        let cornerRadius: CGFloat = slug.hasPrefix("ipad") || slug.hasPrefix("galaxy-tab") || slug.contains("tablet") ? 10 : 18
+        return (rect, cornerRadius)
     }
 
     private static func drawFallbackChassis(in cg: CGContext, rect: CGRect) {
@@ -194,7 +283,6 @@ public enum PhoneMockupCompositor {
                 cg.fill(rect)
             }
 
-            // Subtle ambient highlight arc resembling Material You dynamic wallpaper glow
             let glowRect = CGRect(x: rect.midX - rect.width * 0.45, y: rect.midY, width: rect.width * 0.9, height: rect.width * 0.9)
             cg.setFillColor(NSColor(white: 1.0, alpha: 0.16).cgColor)
             cg.fillEllipse(in: glowRect)
@@ -204,11 +292,11 @@ public enum PhoneMockupCompositor {
     }
 
     private static func drawScreenCameraPill(in cg: CGContext, screenRect: CGRect, slug: String) {
-        if slug.hasPrefix("ipad") || slug.hasPrefix("galaxy-tab") { return }
+        if slug.hasPrefix("ipad") || slug.hasPrefix("galaxy-tab") || slug.contains("tablet") { return }
         cg.saveGState()
-        if slug == "iphone-xs" || slug == "iphone-xs-max" || slug == "iphone-x" {
-            let pillWidth = screenRect.width * 0.36
-            let pillHeight: CGFloat = 7
+        if slug.hasPrefix("iphone") && !slug.contains("duo") {
+            let pillWidth = screenRect.width * 0.28
+            let pillHeight: CGFloat = 6
             let pillRect = CGRect(
                 x: screenRect.midX - pillWidth / 2,
                 y: screenRect.maxY - pillHeight - 5,
@@ -217,65 +305,32 @@ public enum PhoneMockupCompositor {
             )
             let path = CGPath(roundedRect: pillRect, cornerWidth: pillHeight / 2, cornerHeight: pillHeight / 2, transform: nil)
             cg.addPath(path)
-            cg.setFillColor(NSColor(white: 0.05, alpha: 0.92).cgColor)
+            cg.setFillColor(NSColor(white: 0.04, alpha: 0.94).cgColor)
             cg.fillPath()
         } else {
-            let dotSize: CGFloat = 6
+            let dotSize: CGFloat = 5.5
             let dotRect = CGRect(
                 x: screenRect.midX - dotSize / 2,
                 y: screenRect.maxY - dotSize - 5,
                 width: dotSize,
                 height: dotSize
             )
-            cg.setFillColor(NSColor(white: 0.06, alpha: 0.92).cgColor)
+            cg.setFillColor(NSColor(white: 0.05, alpha: 0.94).cgColor)
             cg.fillEllipse(in: dotRect)
         }
         cg.restoreGState()
     }
 
-    private static func screenAperture(for slug: String, in bezelRect: CGRect) -> (CGRect, CGFloat) {
-        switch slug {
-        case "iphone-xs", "iphone-xs-max", "iphone-x":
-            let rect = CGRect(
-                x: bezelRect.minX + bezelRect.width * 0.065,
-                y: bezelRect.minY + bezelRect.height * 0.042,
-                width: bezelRect.width * 0.87,
-                height: bezelRect.height * 0.916
-            )
-            return (rect, 18)
-        case "iphone-se":
-            let rect = CGRect(
-                x: bezelRect.minX + bezelRect.width * 0.08,
-                y: bezelRect.minY + bezelRect.height * 0.13,
-                width: bezelRect.width * 0.84,
-                height: bezelRect.height * 0.74
-            )
-            return (rect, 4)
-        case "ipad-pro", "ipad-air", "galaxy-tab", "surface-duo":
-            let rect = CGRect(
-                x: bezelRect.minX + bezelRect.width * 0.075,
-                y: bezelRect.minY + bezelRect.height * 0.095,
-                width: bezelRect.width * 0.85,
-                height: bezelRect.height * 0.81
-            )
-            return (rect, 6)
-        case "galaxy-s5", "htc-one-m8", "huawei-p8", "lumia-930":
-            let rect = CGRect(
-                x: bezelRect.minX + bezelRect.width * 0.075,
-                y: bezelRect.minY + bezelRect.height * 0.105,
-                width: bezelRect.width * 0.85,
-                height: bezelRect.height * 0.79
-            )
-            return (rect, 4)
-        default: // pixel-black and Android bezels
-            let rect = CGRect(
-                x: bezelRect.minX + bezelRect.width * 0.068,
-                y: bezelRect.minY + bezelRect.height * 0.115,
-                width: bezelRect.width * 0.864,
-                height: bezelRect.height * 0.77
-            )
-            return (rect, 6)
-        }
+    private static func fallbackOpaqueAperture(for slug: String, in bezelRect: CGRect) -> (CGRect, CGFloat) {
+        let insetX: CGFloat = (slug.hasPrefix("ipad") || slug.hasPrefix("galaxy-tab")) ? 0.06 : 0.05
+        let insetY: CGFloat = (slug.hasPrefix("ipad") || slug.hasPrefix("galaxy-tab")) ? 0.06 : 0.035
+        let rect = CGRect(
+            x: bezelRect.minX + bezelRect.width * insetX,
+            y: bezelRect.minY + bezelRect.height * insetY,
+            width: bezelRect.width * (1 - insetX * 2),
+            height: bezelRect.height * (1 - insetY * 2)
+        )
+        return (rect, 16)
     }
 
     private static func loadCGImage(at path: String) -> CGImage? {

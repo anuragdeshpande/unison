@@ -59,6 +59,12 @@ class WirelessDebugManager(
         return next
     }
 
+    fun updatePairingPort(port: Int) {
+        if (port <= 0) return
+        pairingPort = port
+        refresh()
+    }
+
     private fun inspectSystemSettings(): AdbStatusBody {
         val resolver = context.contentResolver
         val devEnabled = Settings.Global.getInt(resolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1

@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -98,7 +102,35 @@ fun AppNavHost(graph: AppGraph) {
                         onOpenWirelessDebug = { nav.navigate(Routes.WIRELESS_DEBUG) { launchSingleTop = true } },
                     )
                 }
-                composable(Routes.WIRELESS_DEBUG) {
+                composable(
+                    Routes.WIRELESS_DEBUG,
+                    enterTransition = {
+                        slideIntoContainer(
+                            AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(280),
+                        ) + fadeIn(tween(220))
+                    },
+                    exitTransition = {
+                        slideOutOfContainer(
+                            AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(280),
+                            targetOffset = { it / 4 },
+                        ) + fadeOut(tween(180))
+                    },
+                    popEnterTransition = {
+                        slideIntoContainer(
+                            AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(280),
+                            initialOffset = { it / 4 },
+                        ) + fadeIn(tween(220))
+                    },
+                    popExitTransition = {
+                        slideOutOfContainer(
+                            AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(280),
+                        ) + fadeOut(tween(180))
+                    },
+                ) {
                     WirelessDebugSetupScreen(onBack = { nav.popBackStack() })
                 }
             }

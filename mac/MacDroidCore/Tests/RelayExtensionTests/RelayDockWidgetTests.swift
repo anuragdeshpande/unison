@@ -215,16 +215,18 @@ final class RelayDockWidgetTests: XCTestCase {
     }
 
     func testAtRestPhoneMockupWallpaperCompositePhotosGridAndPixelsignCredit() throws {
-        // 1. DeviceMockupCatalog points to real pixelsign device-mockups paths & platform fallbacks
+        // 1. DeviceMockupCatalog points to latest jamesjingyi/mockup-device-frames paths & modern platform fallbacks
         let cacheDir = try makeTempDir()
-        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Pixel 11 Pro XL", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/Pixel/portrait_black.png"))
-        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Nothing Phone (3)", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/Pixel/portrait_black.png"))
-        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Surface Duo 2", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/Surface/portrait_black.png"))
-        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 16 Pro Max", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/iPhoneXSMax/portrait_spacegrey.png"))
-        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 16 Pro", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/iPhoneXS/portrait_spacegrey.png"))
-        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 16", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/iPhoneX/portrait_black.png"))
-        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone SE", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/iPhoneSE/portrait_black.png"))
-        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Samsung Galaxy S25", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("/device-mockups/galaxyS5/portrait_black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Pixel 11 Pro XL", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("Pixel%209%20Pro%20XL%20Obsidian.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Nothing Phone (3)", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("Pixel%209%20Pro%20XL%20Obsidian.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Pixel 9 Pro", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("Pixel%209%20Pro%20-%20Obsidian.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Surface Duo 2", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("iPhone%20Duo%20-%20Star%20White%20-%20Outer%20Screen.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 18 Pro Max", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("18%20Pro%20Max%20-%20Black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 17 Pro", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("17%20Pro%20-%20Deep%20Blue.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone 16 Pro Max", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("16%20Pro%20Max%20-%20Black%20Titanium.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone Air", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("Air%20-%20Space%20Black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "iPhone", platform: .ios, cacheDirectory: cacheDir).remoteURL.hasSuffix("18%20Pro%20-%20Black.png"))
+        XCTAssertTrue(DeviceMockupCatalog.resolve(model: "Galaxy Tab S11 Ultra", platform: .android, cacheDirectory: cacheDir).remoteURL.hasSuffix("Samsung%20Galaxy%20Tab%20S11%20Ultra.png"))
 
         // 2. PhoneMockupCompositor renders a valid PNG with live wallpaper/gradient inside the mockup frame
         let wpURL = cacheDir.appending(path: "wallpaper.png")
@@ -300,7 +302,23 @@ final class RelayDockWidgetTests: XCTestCase {
         XCTAssertTrue(specJSON.contains("relay.dock.photo.open.pixel-11.p1"))
         XCTAssertTrue(specJSON.contains(dragURL.path(percentEncoded: false)))
 
-        // 4. Pixelsign credit included in Relay extension metadata
-        XCTAssertTrue(RelayExtensionMetadata.credits.attributions.contains { $0["url"] == "https://github.com/pixelsign/html5-device-mockups" })
+        // 4. Modern mockup repo credit included in Relay extension metadata & Load More photo button renders when photosHasMore
+        XCTAssertTrue(RelayExtensionMetadata.credits.attributions.contains { $0["url"] == "https://github.com/jamesjingyi/mockup-device-frames" })
+
+        var pagedSnapshot = snapshot
+        pagedSnapshot = RelayDockWidgetSnapshot(
+            isEnabled: true,
+            devices: [device],
+            selectedDeviceId: "pixel-11",
+            activeTab: .photos,
+            compositedMockupPath: compositedPath,
+            photosCount: 90,
+            photosHasMore: true,
+            photoTiles: snapshot.photoTiles
+        )
+        let pagedSpec = RelayDockWidgetBuilder.buildSpec(from: pagedSnapshot)
+        let pagedJSON = String(data: try JSONSerialization.data(withJSONObject: pagedSpec, options: [.withoutEscapingSlashes]), encoding: .utf8) ?? ""
+        XCTAssertTrue(pagedJSON.contains("relay.dock.photos.more.pixel-11"))
+        XCTAssertTrue(pagedJSON.contains("Showing 1 of 90"))
     }
 }

@@ -190,17 +190,30 @@ public actor RelayPhoneBridgeClient {
         try? await send(.adbOpenSetup)
     }
 
-    public func pairAndConnectAdb(ip: String? = nil, pairingPort: Int? = nil, code: String? = nil, connectPort: Int? = nil) async -> String {
+    public func pairAndConnectAdb(
+        ip: String? = nil,
+        pairingPort: Int? = nil,
+        code: String? = nil,
+        connectPort: Int? = nil,
+        notifyPhone: Bool = true
+    ) async -> String {
         let host = ip ?? adb?.ip ?? ""
         guard !host.isEmpty else { return "Phone Wi-Fi IP unavailable. Ensure phone is connected." }
         let adbBin = Self.resolveAdbBinary() ?? "adb"
         var outputs: [String] = []
         if let pairingPort, let code, !code.isEmpty {
-            try? await send(.adbPairCode(AdbPairCode(ip: host, pairingPort: pairingPort, code: code)))
+            if notifyPhone {
+                try? await send(.adbPairCode(AdbPairCode(ip: host, pairingPort: pairingPort, code: code)))
+            }
             let pairOut = await Self.runAdb(binary: adbBin, arguments: ["pair", "\(host):\(pairingPort)", code])
             outputs.append("pair: \(pairOut)")
         }
-        if let port = connectPort ?? adb?.connectPort {
+        var targetConnectPort = connectPort ?? adb?.connectPort
+        if targetConnectPort == nil {
+            let mdnsOut = await Self.runAdb(binary: adbBin, arguments: ["mdns", "services"])
+            targetConnectPort = Self.parseMdnsConnectPort(from: mdnsOut, host: host)
+        }
+        if let port = targetConnectPort {
             let connOut = await Self.runAdb(binary: adbBin, arguments: ["connect", "\(host):\(port)"])
             outputs.append("connect: \(connOut)")
         }
@@ -244,6 +257,17 @@ public actor RelayPhoneBridgeClient {
         case .adbStatus(let body):
             adb = body
             onExtensionEvent(.adbStatusUpdated(body))
+            onStateChange()
+
+        case .adbPairCode(let body):
+            _ = await pairAndConnectAdb(
+                ip: body.ip,
+                pairingPort: body.pairingPort,
+                code: body.code,
+                connectPort: adb?.connectPort,
+                notifyPhone: false
+            )
+            await refreshAdbStatus()
             onStateChange()
 
         default:
@@ -292,6 +316,21 @@ public actor RelayPhoneBridgeClient {
         } catch {
             return nil
         }
+    }
+
+    static func parseMdnsConnectPort(from output: String, host: String) -> Int? {
+        for line in output.split(whereSeparator: \.isNewline) where line.contains("_adb-tls-connect._tcp") {
+            let text = String(line)
+            if !host.isEmpty && !text.contains(host) { continue }
+            if let colonRange = text.range(of: ":", options: .backwards) {
+                let tail = text[colonRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                let digits = tail.prefix { $0.isNumber }
+                if let port = Int(digits), port > 0 {
+                    return port
+                }
+            }
+        }
+        return nil
     }
 
     private static func resolveAdbBinary() -> String? {

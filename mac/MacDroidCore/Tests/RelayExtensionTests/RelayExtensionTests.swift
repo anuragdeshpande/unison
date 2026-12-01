@@ -312,7 +312,10 @@ final class RelayExtensionTests: XCTestCase {
             repoBaseURL: "https://example.com/device-mockups",
             cacheDirectory: cacheDir
         )
-        XCTAssertEqual(mockup.remoteURL, "https://example.com/device-mockups/Pixel/portrait_black.png")
+        XCTAssertEqual(
+            mockup.remoteURL,
+            "https://example.com/device-mockups/Android%20Phone/Pixel%209%20Pro%20XL/Pixel%209%20Pro%20XL%20Obsidian.png"
+        )
         XCTAssertNil(mockup.localCachedPath)
 
         // 2. Single-phone vertical expanded shows external mockup + bottom AdaptiveSegmentedPillBar tabs

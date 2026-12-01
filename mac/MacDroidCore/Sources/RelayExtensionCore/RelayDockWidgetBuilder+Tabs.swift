@@ -324,7 +324,7 @@ extension RelayDockWidgetBuilder {
             nodes.append([
                 "type": "text",
                 "id": "relay_dock_photos_hint",
-                "content": "Click to preview · Drag to copy to Mac",
+                "content": "Showing \(snapshot.photoTiles.count) of \(snapshot.photosCount) · Click to preview · Drag to copy",
                 "style": "caption",
                 "bold": false,
             ])
@@ -358,25 +358,35 @@ extension RelayDockWidgetBuilder {
             ])
         }
 
+        var photoButtons: [[String: Any]] = [
+            [
+                "id": "relay_dock_photos_refresh",
+                "title": "Refresh",
+                "icon": "arrow.clockwise",
+                "action_id": "relay.dock.photos.refresh.\(device.id)",
+                "style": "secondary",
+            ],
+            [
+                "id": "relay_dock_photos_capture",
+                "title": "Snap",
+                "icon": "camera",
+                "action_id": "relay.dock.capture.\(device.id)",
+                "style": "secondary",
+            ],
+        ]
+        if snapshot.photosHasMore {
+            photoButtons.append([
+                "id": "relay_dock_photos_more",
+                "title": "Load More",
+                "icon": "plus.circle",
+                "action_id": "relay.dock.photos.more.\(device.id)",
+                "style": "secondary",
+            ])
+        }
         nodes.append([
             "type": "button_group",
             "id": "relay_dock_photos_btns",
-            "buttons": [
-                [
-                    "id": "relay_dock_photos_refresh",
-                    "title": "Refresh",
-                    "icon": "arrow.clockwise",
-                    "action_id": "relay.dock.photos.refresh.\(device.id)",
-                    "style": "secondary",
-                ],
-                [
-                    "id": "relay_dock_photos_capture",
-                    "title": "Snap",
-                    "icon": "camera",
-                    "action_id": "relay.dock.capture.\(device.id)",
-                    "style": "secondary",
-                ],
-            ],
+            "buttons": photoButtons,
             "spacing": 8.0,
             "alignment": "leading",
         ])

@@ -31,6 +31,7 @@ public actor RelayExtensionController {
     var settingsStatusNotice: String?
     var dockStatusNotice: String?
     var activeDockTab: RelayDockTab = .phone
+    var dockPhotoVisibleLimit: Int = 60
     var photoObserverTasks: [String: Task<Void, Never>] = [:]
     var photoPrefetchedIds: Set<String> = []
     var photoEventPublishTask: Task<Void, Never>?

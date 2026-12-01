@@ -33,15 +33,16 @@ public struct DeviceMockupSpec: Codable, Equatable, Sendable {
     }
 }
 
-/// Maps phone hardware model names to the open-source `pixelsign/html5-device-mockups` repository
-/// (or a user-configured external mockup repository) and caches fetched frames outside the app bundle.
+/// Maps phone hardware model names to the open-source `jamesjingyi/mockup-device-frames` repository
+/// (latest Pixel, iPhone 16/17/18/Air, Duo foldables, and modern tablets) and caches fetched frames
+/// outside the app bundle.
 public enum DeviceMockupCatalog {
-    public static let defaultRepoBaseURL = "https://raw.githubusercontent.com/pixelsign/html5-device-mockups/master/device-mockups"
+    public static let defaultRepoBaseURL = "https://raw.githubusercontent.com/jamesjingyi/mockup-device-frames/main/Exports"
 
     public static func defaultCacheDirectory() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return caches.appending(path: "com.archipelago.relay/mockups", directoryHint: .isDirectory)
+        return caches.appending(path: "com.archipelago.relay/mockups-v2", directoryHint: .isDirectory)
     }
 
     public static func resolve(
@@ -55,7 +56,13 @@ public enum DeviceMockupCatalog {
             : defaultRepoBaseURL
 
         let mapping = matchSlug(model: model, platform: platform)
-        let remoteURL = "\(normalizedBase)/\(mapping.relativePath)"
+        let encodedRelative = mapping.relativePath
+            .split(separator: "/")
+            .map { seg in
+                String(seg).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String(seg)
+            }
+            .joined(separator: "/")
+        let remoteURL = "\(normalizedBase)/\(encodedRelative)"
         let cachedURL = cacheDirectory.appending(path: "\(mapping.slug).png")
         let cachedPath = FileManager.default.fileExists(atPath: cachedURL.path(percentEncoded: false))
             ? cachedURL.path(percentEncoded: false)
@@ -109,40 +116,157 @@ public enum DeviceMockupCatalog {
         if platform == .ios || lower.contains("iphone") || lower.contains("ipad") {
             if lower.contains("ipad") {
                 if lower.contains("pro") {
-                    return Mapping(slug: "ipad-pro", relativePath: "iPadPro/portrait_black.png", fallbackTitle: "iPad Pro")
+                    return Mapping(
+                        slug: "ipad-pro-m5",
+                        relativePath: "iPadOS/iPad Pro/M4 & M5/11/iPad Pro 11 M4 & M5 - Portrait - Space Black.png",
+                        fallbackTitle: "iPad Pro"
+                    )
                 }
-                return Mapping(slug: "ipad-air", relativePath: "iPadAir2/portrait_black.png", fallbackTitle: "iPad")
+                if lower.contains("mini") {
+                    return Mapping(
+                        slug: "ipad-mini-a17",
+                        relativePath: "iPadOS/iPad mini/A17 Pro/iPad mini - 8.3 - A17 Pro - Portrait - Starlight.png",
+                        fallbackTitle: "iPad mini"
+                    )
+                }
+                return Mapping(
+                    slug: "ipad-air-m3",
+                    relativePath: "iPadOS/iPad Air/M2 & M3/11/iPad Air 11 M2 & M3 - Portrait - Space Gray.png",
+                    fallbackTitle: "iPad Air"
+                )
             }
-            if lower.contains("se") {
-                return Mapping(slug: "iphone-se", relativePath: "iPhoneSE/portrait_black.png", fallbackTitle: "iPhone SE")
+            if lower.contains("duo") || lower.contains("fold") {
+                return Mapping(
+                    slug: "iphone-duo",
+                    relativePath: "iOS/Duo/iPhone Duo - Star White - Outer Screen.png",
+                    fallbackTitle: "iPhone Duo"
+                )
+            }
+            if lower.contains("air") {
+                return Mapping(
+                    slug: "iphone-air",
+                    relativePath: "iOS/Air/Air - Space Black.png",
+                    fallbackTitle: "iPhone Air"
+                )
+            }
+            if lower.contains("17") {
+                if lower.contains("max") || lower.contains("plus") {
+                    return Mapping(
+                        slug: "iphone-17-pro-max",
+                        relativePath: "iOS/17 Pro Max/17 Pro Max - Deep Blue.png",
+                        fallbackTitle: "iPhone 17 Pro Max"
+                    )
+                }
+                return Mapping(
+                    slug: "iphone-17-pro",
+                    relativePath: "iOS/17 Pro/17 Pro - Deep Blue.png",
+                    fallbackTitle: "iPhone 17 Pro"
+                )
+            }
+            if lower.contains("16") {
+                if lower.contains("pro") && (lower.contains("max") || lower.contains("plus")) {
+                    return Mapping(
+                        slug: "iphone-16-pro-max",
+                        relativePath: "iOS/16 Pro Max/16 Pro Max - Black Titanium.png",
+                        fallbackTitle: "iPhone 16 Pro Max"
+                    )
+                }
+                if lower.contains("pro") {
+                    return Mapping(
+                        slug: "iphone-16-pro",
+                        relativePath: "iOS/16 Pro/16 Pro - Black Titanium.png",
+                        fallbackTitle: "iPhone 16 Pro"
+                    )
+                }
+                if lower.contains("plus") {
+                    return Mapping(
+                        slug: "iphone-16-plus",
+                        relativePath: "iOS/16 Plus/16 Plus - Black.png",
+                        fallbackTitle: "iPhone 16 Plus"
+                    )
+                }
+                return Mapping(
+                    slug: "iphone-16",
+                    relativePath: "iOS/16/16 - Black.png",
+                    fallbackTitle: "iPhone 16"
+                )
+            }
+            if lower.contains("15") {
+                return Mapping(
+                    slug: "iphone-15-pro-max",
+                    relativePath: "iOS/15 Pro Max/15 Pro Max - Black Titanium.png",
+                    fallbackTitle: "iPhone 15 Pro Max"
+                )
             }
             if lower.contains("max") || lower.contains("plus") {
-                return Mapping(slug: "iphone-xs-max", relativePath: "iPhoneXSMax/portrait_spacegrey.png", fallbackTitle: "iPhone Max")
+                return Mapping(
+                    slug: "iphone-18-pro-max",
+                    relativePath: "iOS/18 Pro Max/18 Pro Max - Black.png",
+                    fallbackTitle: "iPhone Pro Max"
+                )
             }
-            if lower.contains("pro") || lower.contains("xs") {
-                return Mapping(slug: "iphone-xs", relativePath: "iPhoneXS/portrait_spacegrey.png", fallbackTitle: "iPhone Pro")
-            }
-            return Mapping(slug: "iphone-x", relativePath: "iPhoneX/portrait_black.png", fallbackTitle: "iPhone")
+            // Latest modern Pro & default iPhone frame
+            return Mapping(
+                slug: "iphone-18-pro",
+                relativePath: "iOS/18 Pro/18 Pro - Black.png",
+                fallbackTitle: "iPhone Pro"
+            )
         }
+
         if lower.contains("duo") || lower.contains("fold") || lower.contains("surface") {
-            return Mapping(slug: "surface-duo", relativePath: "Surface/portrait_black.png", fallbackTitle: "Surface Duo")
+            return Mapping(
+                slug: "phone-fold-duo",
+                relativePath: "iOS/Duo/iPhone Duo - Star White - Outer Screen.png",
+                fallbackTitle: "Foldable"
+            )
         }
         if lower.contains("tab") || lower.contains("tablet") {
-            return Mapping(slug: "galaxy-tab", relativePath: "galaxyTab4/portrait_black.png", fallbackTitle: "Android Tablet")
+            if lower.contains("samsung") || lower.contains("galaxy") || lower.contains("ultra") {
+                return Mapping(
+                    slug: "galaxy-tab-s11-ultra",
+                    relativePath: "Android Tablet/Samsung Galaxy Tab S11 Ultra/Samsung Galaxy Tab S11 Ultra.png",
+                    fallbackTitle: "Galaxy Tab S11 Ultra"
+                )
+            }
+            return Mapping(
+                slug: "pixel-tablet",
+                relativePath: "Android Tablet/Pixel Tablet/Pixel Tablet - Hazel.png",
+                fallbackTitle: "Pixel Tablet"
+            )
         }
-        if lower.contains("galaxy") || lower.contains("sm-") || lower.contains("samsung") {
-            return Mapping(slug: "galaxy-s5", relativePath: "galaxyS5/portrait_black.png", fallbackTitle: "Samsung Galaxy")
+        if lower.contains("pixel 8") {
+            if lower.contains("pro") {
+                return Mapping(
+                    slug: "pixel-8-pro",
+                    relativePath: "Android Phone/Pixel 8 Pro/Pixel 8 Pro - Black.png",
+                    fallbackTitle: "Pixel 8 Pro"
+                )
+            }
+            return Mapping(
+                slug: "pixel-8",
+                relativePath: "Android Phone/Pixel 8/Pixel 8 - Hazel.png",
+                fallbackTitle: "Pixel 8"
+            )
         }
-        if lower.contains("htc") {
-            return Mapping(slug: "htc-one-m8", relativePath: "HtcOneM8/portrait_black.png", fallbackTitle: "HTC One")
+        if lower.contains("xl") || lower.contains("max") || lower.contains("ultra") || lower.contains("10") || lower.contains("11") {
+            return Mapping(
+                slug: "pixel-9-pro-xl",
+                relativePath: "Android Phone/Pixel 9 Pro XL/Pixel 9 Pro XL Obsidian.png",
+                fallbackTitle: "Pixel Pro XL"
+            )
         }
-        if lower.contains("huawei") {
-            return Mapping(slug: "huawei-p8", relativePath: "HuaweiP8/portrait_gold.png", fallbackTitle: "Huawei")
+        if lower.contains("pixel") && lower.contains("pro") {
+            return Mapping(
+                slug: "pixel-9-pro",
+                relativePath: "Android Phone/Pixel 9 Pro/Pixel 9 Pro - Obsidian.png",
+                fallbackTitle: "Pixel 9 Pro"
+            )
         }
-        if lower.contains("lumia") {
-            return Mapping(slug: "lumia-930", relativePath: "Lumia930/portrait_black.png", fallbackTitle: "Lumia")
-        }
-        // Pixel or unrecognized Android device defaults to the latest Pixel mockup
-        return Mapping(slug: "pixel-black", relativePath: "Pixel/portrait_black.png", fallbackTitle: "Pixel")
+        // Default unrecognized Android phone to latest flagship Pixel frame
+        return Mapping(
+            slug: "pixel-9-pro-xl",
+            relativePath: "Android Phone/Pixel 9 Pro XL/Pixel 9 Pro XL Obsidian.png",
+            fallbackTitle: "Pixel Pro XL"
+        )
     }
 }

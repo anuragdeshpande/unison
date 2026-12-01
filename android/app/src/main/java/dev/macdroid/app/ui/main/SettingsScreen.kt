@@ -57,7 +57,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.macdroid.app.BuildConfig
 import dev.macdroid.app.graph
 import dev.macdroid.app.ui.disclosure.Gated
-import dev.macdroid.core.sftp.SftpAccessScope
 import dev.macdroid.app.ui.disclosure.rememberDisclosed
 import dev.macdroid.app.ui.presentation.PhotosAccessText
 import dev.macdroid.app.ui.setup.openAppSettings
@@ -103,14 +102,7 @@ fun SettingsScreen(
     val askCalls = rememberDisclosed(Gated.Calls) { callsPermission.launch(android.Manifest.permission.CALL_PHONE) }
     val appGraph = context.graph
     val wallpaperEnabled by appGraph.wallpaperBridge.enabled.collectAsStateWithLifecycle()
-    val sftpConfig by appGraph.sftpPrefs.config.collectAsStateWithLifecycle()
-    val sftpStatus by appGraph.sftpServer.status.collectAsStateWithLifecycle()
     val adbStatus by appGraph.wirelessDebugManager.status.collectAsStateWithLifecycle()
-    val sftpFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            appGraph.sftpServer.setScope(SftpAccessScope.CustomFolder, customPath = uri.toString())
-        }
-    }
     var showMac by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
 
@@ -202,52 +194,7 @@ fun SettingsScreen(
                 trailingContent = { Switch(checked = wallpaperEnabled, onCheckedChange = appGraph.wallpaperBridge::setEnabled) },
             )
         }
-        item {
-            ListItem(
-                headlineContent = { Text("Local SFTP File Server") },
-                supportingContent = {
-                    val subtitle = if (sftpStatus.enabled) {
-                        "${sftpStatus.host}:${sftpStatus.port} · ${sftpStatus.rootLabel} · user ${sftpStatus.username}"
-                    } else {
-                        "Access ${sftpConfig.scope.label} over local Wi-Fi"
-                    }
-                    Text(subtitle)
-                },
-                leadingContent = { Icon(Icons.Rounded.Folder, contentDescription = null) },
-                trailingContent = { Switch(checked = sftpConfig.enabled, onCheckedChange = appGraph.sftpServer::setEnabled) },
-            )
-        }
-        item {
-            ListItem(
-                headlineContent = { Text("SFTP Access Level (${sftpConfig.scope.label})") },
-                supportingContent = {
-                    Text(
-                        buildString {
-                            append("Tap to cycle scope (Relay Folder → Downloads → Custom)")
-                            sftpStatus.password?.let { append(" · pass: $it") }
-                        },
-                    )
-                },
-                trailingContent = {
-                    TextButton(onClick = { sftpFolderPicker.launch(null) }) { Text("Pick Folder") }
-                },
-                modifier = Modifier.clickable {
-                    val next = when (sftpConfig.scope) {
-                        SftpAccessScope.RelayFolder -> SftpAccessScope.Downloads
-                        SftpAccessScope.Downloads -> SftpAccessScope.CustomFolder
-                        SftpAccessScope.CustomFolder -> SftpAccessScope.RelayFolder
-                    }
-                    appGraph.sftpServer.setScope(next)
-                },
-            )
-        }
-        item {
-            ListItem(
-                headlineContent = { Text("SFTP Read-Only Access") },
-                supportingContent = { Text(if (sftpConfig.readOnly) "Writes blocked by Relay access policy" else "Mac can read and write within chosen folder") },
-                trailingContent = { Switch(checked = sftpConfig.readOnly, onCheckedChange = appGraph.sftpServer::setReadOnly) },
-            )
-        }
+        item { SftpSettingsItems(appGraph = appGraph) }
         item {
             ListItem(
                 headlineContent = { Text("Wireless Debugging (ADB)") },

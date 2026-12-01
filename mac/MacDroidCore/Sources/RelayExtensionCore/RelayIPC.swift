@@ -127,12 +127,12 @@ public enum RelayExtensionMetadata {
                 "icon_name": "key.fill",
             ],
             [
-                "id": "relay-dep-pixelsign",
-                "title": "pixelsign/html5-device-mockups",
-                "author": "Pixelsign",
-                "license": "MIT",
-                "url": "https://github.com/pixelsign/html5-device-mockups",
-                "summary": "High-resolution external phone device mockup frames used in Relay's Dock Widget.",
+                "id": "relay-dep-mockup-frames",
+                "title": "jamesjingyi/mockup-device-frames",
+                "author": "jamesjingyi",
+                "license": "Open Source",
+                "url": "https://github.com/jamesjingyi/mockup-device-frames",
+                "summary": "Modern high-resolution Pixel, iPhone, Duo, and tablet external device mockup frames used in Relay's Dock Widget.",
                 "icon_name": "iphone",
             ],
         ]

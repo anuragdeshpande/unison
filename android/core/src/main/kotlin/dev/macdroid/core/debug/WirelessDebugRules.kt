@@ -25,4 +25,9 @@ object WirelessDebugRules {
 
     fun formatPairCommand(ip: String, pairingPort: Int, code: String): String =
         "adb pair $ip:$pairingPort $code"
+
+    fun extractPairingCode(rawInput: String): String? {
+        val digits = rawInput.filter { it.isDigit() }
+        return if (digits.length == 6) digits else null
+    }
 }

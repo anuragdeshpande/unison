@@ -22,6 +22,7 @@ extension RelayExtensionController {
         var photosCount = 0
         var photosLoading = false
         var photosAccessDenied = false
+        var photosHasMore = false
         var photoTiles: [RelayDockPhotoTile] = []
         var extState: DeviceExtensionsSnapshot?
         var compositedMockupPath: String?
@@ -64,6 +65,7 @@ extension RelayExtensionController {
             photosCount = photosSnap.count
             photosLoading = photosSnap.loading
             photosAccessDenied = photosSnap.accessDenied
+            photosHasMore = photosSnap.hasMore
             photoTiles = photosSnap.tiles
         }
 
@@ -83,6 +85,7 @@ extension RelayExtensionController {
             photosCount: photosCount,
             photosLoading: photosLoading,
             photosAccessDenied: photosAccessDenied,
+            photosHasMore: photosHasMore,
             photoTiles: photoTiles,
             extensionsState: extState,
             statusMessage: dockStatusNotice
@@ -113,6 +116,7 @@ extension RelayExtensionController {
         if actionId == "relay.dock.select_device" {
             if let id = (value as? String), !id.isEmpty {
                 settingsStore.update { $0.selectedDeviceId = id }
+                dockPhotoVisibleLimit = 60
                 dockStatusNotice = nil
                 try await publishDockWidget()
                 try await publishSettingsPane()
@@ -209,16 +213,23 @@ extension RelayExtensionController {
             dockStatusNotice = nil
             try await publishDockWidget()
             if let entity = await engine.registry.entity(id: deviceId) {
+                let limit = dockPhotoVisibleLimit
                 Task {
                     await self.ensurePhotoObservationStarted(for: entity)
                     await entity.photos.forceReload()
                     let items = await entity.photos.state.items
                     if !items.isEmpty {
-                        await entity.photos.requestThumbnails(Array(items.prefix(18).map(\.id)))
+                        await entity.photos.requestThumbnails(Array(items.prefix(limit).map(\.id)))
                     }
                     try? await self.publishDockWidget()
                 }
             }
+            return true
+        }
+
+        if actionId.hasPrefix("relay.dock.photos.more.") {
+            let deviceId = String(actionId.dropFirst("relay.dock.photos.more.".count))
+            await loadMoreDockPhotos(deviceId: deviceId)
             return true
         }
 

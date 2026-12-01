@@ -1,7 +1,9 @@
 package dev.macdroid.app.platform.sftp
 
 import android.content.Context
+import android.os.Build
 import android.os.Environment
+import dev.macdroid.core.sftp.SftpAccessPolicy
 import dev.macdroid.core.sftp.SftpAccessScope
 import dev.macdroid.core.sftp.SftpConfig
 import java.io.File
@@ -24,6 +26,9 @@ class SftpPrefs(private val context: Context) {
         username = prefs.getString("username", "relay") ?: "relay",
     )
 
+    fun hasAllFilesAccess(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+
     fun update(transform: (SftpConfig) -> SftpConfig) {
         val next = transform(_config.value)
         prefs.edit()
@@ -38,19 +43,32 @@ class SftpPrefs(private val context: Context) {
     }
 
     fun resolveRootDirectory(cfg: SftpConfig = _config.value): File {
+        val externalRoot = Environment.getExternalStorageDirectory()
         val dir = when (cfg.scope) {
+            SftpAccessScope.FullStorage -> externalRoot
+            SftpAccessScope.Downloads ->
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            SftpAccessScope.Documents ->
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+            SftpAccessScope.Pictures ->
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+            SftpAccessScope.DCIM ->
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
             SftpAccessScope.RelayFolder -> {
                 val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 File(base, "Relay")
             }
-            SftpAccessScope.Downloads -> {
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            }
             SftpAccessScope.CustomFolder -> {
-                cfg.customRootPath?.let { File(it) } ?: context.filesDir
+                val resolved = cfg.customRootPath?.let { raw ->
+                    SftpAccessPolicy.resolveSafTreeUriPath(raw, externalRoot.absolutePath)
+                }
+                if (resolved != null) File(resolved)
+                else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             }
         }
-        if (!dir.exists()) dir.mkdirs()
+        if (cfg.scope == SftpAccessScope.RelayFolder && !dir.exists()) {
+            runCatching { dir.mkdirs() }
+        }
         return dir
     }
 }
