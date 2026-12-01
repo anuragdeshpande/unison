@@ -206,4 +206,42 @@ final class RelayMirrorStudioTests: XCTestCase {
         XCTAssertTrue(treeJSON.contains("relay.mirror.show_taps"))
         XCTAssertTrue(treeJSON.contains("Show Taps on Phone While Mirroring"))
     }
+
+    @MainActor
+    func testStudioBarDynamicHoverTitlesAndTooltipClamping() {
+        let bar = RelayMirrorStudioBar(
+            isMuted: false,
+            supportsShowTaps: true,
+            onBack: {},
+            onHome: {},
+            onRecents: {},
+            onToggleRecord: {},
+            onToggleCamera: {},
+            onToggleShowTaps: {},
+            onToggleMute: {}
+        )
+
+        XCTAssertEqual(bar.backButton.hoverTitle, "Back")
+        XCTAssertEqual(bar.homeButton.hoverTitle, "Home")
+        XCTAssertEqual(bar.recentsButton.hoverTitle, "Recents")
+        XCTAssertEqual(bar.recordButton.hoverTitle, "Record Mirror Video")
+        XCTAssertEqual(bar.cameraButton.hoverTitle, "Front Camera Overlay")
+        XCTAssertEqual(bar.showTapsButton.hoverTitle, "Show Taps on Phone")
+        XCTAssertEqual(bar.muteButton.hoverTitle, "Mute Phone Audio")
+
+        bar.setRecording(true, elapsedSeconds: 5)
+        XCTAssertEqual(bar.recordButton.hoverTitle, "Stop Recording")
+        bar.setCameraActive(true)
+        XCTAssertEqual(bar.cameraButton.hoverTitle, "Hide Front Camera")
+        bar.setShowTapsActive(true)
+        XCTAssertEqual(bar.showTapsButton.hoverTitle, "Hide Taps on Phone")
+        bar.setMuted(true)
+        XCTAssertEqual(bar.muteButton.hoverTitle, "Unmute Phone Audio")
+
+        // Edge buttons must clamp horizontally inside the Mirror window container
+        let leftClamped = RelayMirrorHoverTooltip.clampedOriginX(buttonMidX: 12, tooltipWidth: 110, containerWidth: 320)
+        XCTAssertEqual(leftClamped, 8.0, accuracy: 0.01)
+        let rightClamped = RelayMirrorHoverTooltip.clampedOriginX(buttonMidX: 308, tooltipWidth: 130, containerWidth: 320)
+        XCTAssertEqual(rightClamped, 182.0, accuracy: 0.01)
+    }
 }

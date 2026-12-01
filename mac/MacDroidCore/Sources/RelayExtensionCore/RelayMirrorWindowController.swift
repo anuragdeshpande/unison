@@ -19,6 +19,7 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         let statusOverlay: NSTextField
         let studioBar: RelayMirrorStudioBar
         let toastBanner = RelayMirrorStudioToast()
+        let hoverTooltip = RelayMirrorHoverTooltip()
         let cameraCapture = RelayMirrorCameraCapture()
         let cameraOverlayView = RelayMirrorCameraOverlayView(frame: .zero)
         let cameraBox: RelayMirrorRecordingCameraBox
@@ -171,6 +172,15 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
 
             studioBar.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(studioBar)
+            root.addSubview(hoverTooltip)
+            studioBar.onButtonHoverChanged = { [weak self, weak root] button, text in
+                guard let self, let root else { return }
+                if let text, !text.isEmpty {
+                    self.hoverTooltip.show(text: text, anchoredAbove: button, in: root)
+                } else {
+                    self.hoverTooltip.hide()
+                }
+            }
 
             NSLayoutConstraint.activate([
                 canvas.topAnchor.constraint(equalTo: root.topAnchor),
