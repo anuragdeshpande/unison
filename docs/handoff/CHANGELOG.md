@@ -4,6 +4,13 @@ Newest first. Every change to the repo adds an entry here (see "Keep the handoff
 
 Format: `## YYYY-MM-DD — title`, then what changed, why, the branch or commits, and how it was verified.
 
+## 2026-11-30 — Relay: Live System Events & Live Activity Integration (#207) (main)
+- **What:**
+  - Added `RelayLiveActivityBuilder`, `RelayLiveActivityBuilder+Events`, and `RelayLiveActivityBridge` subscribing to `RelayEngine.events` and emitting `set_live_activity` / targeted `clear_live_activity` frames across notifications, calls, file transfers, Ring Phone, battery alerts, connection changes, and clipboard receipts.
+  - Added multi-device disambiguation on compact and expanded surfaces when 2+ phones are paired, centered partial hover separators, inline reply forms, app action buttons, Mute/Dismiss actions, Answer/Decline/Hang Up call buttons, transfer progress & Open/Show in Finder completion CTAs.
+- **Why:** Surface real-time phone notifications, calls, transfers, and device alerts natively inside Archipelago's Dynamic Island / Notch Live Activities (`anuragdeshpande/archipelago-universal#207`).
+- **Verified:** `swift test --package-path mac/MacDroidCore` (377/377 `MacDroidCoreTests`, 8/8 `RelayCoreTests`, 3/3 `RelayExtensionTests` including multi-phone `RelayLiveActivityTests` passed with 0 warnings); cross-repo live E2E verified via `SurfaceCoreTests`.
+
 ## 2026-11-30 — Relay: Archipelago Extension & SDUI v2 Settings Migration (#206) (main)
 - **What:**
   - Added `RelayExtensionCore`, `RelayExtension`, and `RelayExtensionTests` in `mac/MacDroidCore/Package.swift` implementing Archipelago's 4-byte length-prefixed JSON IPC runtime (`RelayIPC`, `RelayExtensionState`, `RelaySettingsPaneBuilder`, `RelayExtensionController`, `RelayExtension`).

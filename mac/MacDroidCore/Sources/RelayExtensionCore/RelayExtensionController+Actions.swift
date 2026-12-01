@@ -9,15 +9,26 @@ extension RelayExtensionController {
             return
         }
 
+        if name == "test_simulate_event" && ProcessInfo.processInfo.environment["RELAY_ALLOW_TEST_RPC"] == "1" {
+            await handleTestSimulatedEvent(payload: payload)
+            return
+        }
+
         statusNotice = nil
 
         switch name {
         case "value_changed":
             try await applyValueChanged(actionId: actionId, value: payload["value"])
         case "button_clicked":
+            if try await handleLiveActivityButton(actionId: actionId) {
+                return
+            }
             try await applyButtonClicked(actionId: actionId)
         case "form_submitted":
             let values = payload["values"] as? [String: Any] ?? [:]
+            if try await handleLiveActivityForm(actionId: actionId, values: values) {
+                return
+            }
             try await applyFormSubmitted(actionId: actionId, values: values)
         default:
             if !actionId.isEmpty {

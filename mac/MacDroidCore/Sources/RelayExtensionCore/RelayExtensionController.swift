@@ -12,10 +12,18 @@ public actor RelayExtensionController {
     let stateRoot: URL
     let startControlServer: Bool
     let copyToPasteboard: @Sendable (String) -> Void
+    let openFileURL: @Sendable (URL) -> Void
+    let revealFileURL: @Sendable (URL) -> Void
 
     private var controlServer: RelayControlServer?
     private var networkEnabled: Bool
     private var engineRunning = false
+    var eventStreamTask: Task<Void, Never>?
+    var liveActivityTokens: [String: RelayLiveActivityAction] = [:]
+    var tokenCounter: UInt64 = 0
+    var notificationActivityIdsByKey: [String: String] = [:]
+    var activeCallActivityIdsByDevice: [String: Set<String>] = [:]
+    var lowBatteryAlertedDevices: Set<String> = []
     var permissionWarning: String?
     var statusNotice: String?
 
@@ -32,6 +40,14 @@ public actor RelayExtensionController {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(text, forType: .string)
+        },
+        openFileURL: @escaping @Sendable (URL) -> Void = { url in
+            guard ProcessInfo.processInfo.environment["RELAY_DISABLE_WORKSPACE"] != "1" else { return }
+            NSWorkspace.shared.open(url)
+        },
+        revealFileURL: @escaping @Sendable (URL) -> Void = { url in
+            guard ProcessInfo.processInfo.environment["RELAY_DISABLE_WORKSPACE"] != "1" else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     ) {
         self.engine = engine
@@ -41,6 +57,8 @@ public actor RelayExtensionController {
         self.networkEnabled = networkEnabled
         self.startControlServer = startControlServer
         self.copyToPasteboard = copyToPasteboard
+        self.openFileURL = openFileURL
+        self.revealFileURL = revealFileURL
     }
 
     public func start() async throws {
@@ -142,6 +160,7 @@ public actor RelayExtensionController {
     }
 
     func startRuntimeServices() async throws {
+        startLiveEventObservation()
         if !engineRunning {
             _ = try await engine.start()
             engineRunning = true
@@ -154,6 +173,7 @@ public actor RelayExtensionController {
     }
 
     func stopRuntimeServices() async {
+        stopLiveEventObservation()
         if let server = controlServer {
             await server.stop()
             controlServer = nil

@@ -1,0 +1,224 @@
+import Foundation
+import MacDroidCore
+import NIOConcurrencyHelpers
+@testable import RelayCore
+@testable import RelayExtensionCore
+import XCTest
+
+final class RelayLiveActivityTests: XCTestCase {
+    private var tempDirs: [URL] = []
+
+    override func tearDown() async throws {
+        for dir in tempDirs {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        tempDirs.removeAll()
+        try await super.tearDown()
+    }
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "relay-live-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        tempDirs.append(dir)
+        return dir
+    }
+
+    private func makeFrameCapture() -> (writer: RelayIPCWriter, popAll: @Sendable () throws -> [[String: Any]]) {
+        let buffer = NIOLockedValueBox(Data())
+        let writer = RelayIPCWriter { chunk in
+            buffer.withLockedValue { $0.append(chunk) }
+        }
+        let popAll: @Sendable () throws -> [[String: Any]] = {
+            let raw = buffer.withLockedValue { data -> Data in
+                let copy = data
+                data = Data()
+                return copy
+            }
+            var frames: [[String: Any]] = []
+            var offset = raw.startIndex
+            while offset + 4 <= raw.endIndex {
+                let len = Int(raw[offset..<(offset + 4)].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian })
+                offset += 4
+                let body = raw[offset..<(offset + len)]
+                offset += len
+                if let obj = try JSONSerialization.jsonObject(with: Data(body)) as? [String: Any] {
+                    frames.append(obj)
+                }
+            }
+            return frames
+        }
+        return (writer, popAll)
+    }
+
+    func testMultiPhoneNotificationCallBatteryAndRingLiveActivities() async throws {
+        let stateRoot = try makeTempDir()
+        let phoneA = DeviceRecord(id: "phone-a", fingerprint: "fp-a", name: "Pixel 9", model: "Pixel 9")
+        let phoneB = DeviceRecord(id: "phone-b", fingerprint: "fp-b", name: "Galaxy S25", model: "Galaxy S25")
+        let store = InMemoryDeviceStore(devices: [phoneA, phoneB], defaultDeviceId: "phone-a")
+        let identity = try Identity.generate(commonName: "Relay Live Test")
+
+        let engine = RelayEngine(
+            store: store,
+            macName: "Relay Live Test",
+            appVersion: "0.1.0",
+            stateRoot: stateRoot,
+            hostFingerprint: identity.fingerprint
+        )
+        let sim = SimulatedTransportAdapter(registry: engine.registry)
+        await engine.addAdapter(sim)
+
+        let capture = makeFrameCapture()
+        let openedURLs = NIOLockedValueBox<[URL]>([])
+        let revealedURLs = NIOLockedValueBox<[URL]>([])
+
+        let controller = RelayExtensionController(
+            engine: engine,
+            stateRoot: stateRoot,
+            writer: capture.writer,
+            networkEnabled: true,
+            startControlServer: false,
+            copyToPasteboard: { _ in },
+            openFileURL: { url in openedURLs.withLockedValue { $0.append(url) } },
+            revealFileURL: { url in revealedURLs.withLockedValue { $0.append(url) } }
+        )
+
+        try await controller.start()
+        _ = try capture.popAll()
+
+        let peerA = try await sim.connect(fingerprint: "fp-a", deviceName: "Pixel 9")
+        let peerB = try await sim.connect(fingerprint: "fp-b", deviceName: "Galaxy S25")
+        try await Task.sleep(for: .milliseconds(50))
+        _ = try capture.popAll()
+
+        // 1. Mirrored phone notification on Phone A with reply + button action + mute + dismiss
+        try peerA.sendToMac(.notificationPosted(NotificationPosted(
+            key: "0|com.whatsapp|42|null",
+            packageName: "com.whatsapp",
+            appName: "WhatsApp",
+            title: "Sam",
+            text: "Lunch at noon?",
+            postedAt: 1_700_000_000_000,
+            actions: [NotificationButton(index: 0, title: "Mark Read")],
+            canReply: true,
+            iconHash: "",
+            isUpdate: false
+        )))
+        try await Task.sleep(for: .milliseconds(60))
+
+        let notifFrames = try capture.popAll().filter { ($0["method"] as? String) == "set_live_activity" }
+        let notifPayload = try XCTUnwrap(notifFrames.last?["payload"] as? [String: Any])
+        let notifJSON = String(data: try JSONSerialization.data(withJSONObject: notifPayload), encoding: .utf8) ?? ""
+        XCTAssertTrue(notifJSON.contains("Pixel 9"), "Expected multi-device disambiguation on notification")
+        XCTAssertTrue(notifJSON.contains("centered_partial"), "Expected centered_partial hover separator")
+
+        let activityId = try XCTUnwrap(notifPayload["id"] as? String)
+        XCTAssertEqual(activityId, RelayLiveActivityBuilder.notificationActivityId(deviceId: "phone-a", key: "0|com.whatsapp|42|null"))
+
+        // Find reply form token & submit reply back to Phone A (isolated from Phone B)
+        let expanded = try XCTUnwrap(notifPayload["expanded"] as? [String: Any])
+        let expChildren = try XCTUnwrap(expanded["children"] as? [[String: Any]])
+        let replyForm = try XCTUnwrap(expChildren.first(where: { ($0["type"] as? String) == "form" }))
+        let replyActionId = try XCTUnwrap(replyForm["submit_action_id"] as? String)
+
+        let replyEvent = try JSONSerialization.data(withJSONObject: [
+            "name": "form_submitted",
+            "form_id": replyActionId,
+            "action_id": replyActionId,
+            "values": ["reply_text": "See you at 12!"],
+        ])
+        try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "form_submitted", payloadData: replyEvent))
+        try await Task.sleep(for: .milliseconds(40))
+
+        XCTAssertTrue(peerA.sentFromMac().contains(where: {
+            if case .notificationReply(let r) = $0 {
+                return r.key == "0|com.whatsapp|42|null" && r.text == "See you at 12!"
+            }
+            return false
+        }))
+        XCTAssertFalse(peerB.sentFromMac().contains(where: {
+            if case .notificationReply = $0 { return true }
+            return false
+        }))
+
+        let clearAfterReply = try capture.popAll().filter { ($0["method"] as? String) == "clear_live_activity" }
+        XCTAssertEqual((clearAfterReply.last?["payload"] as? [String: Any])?["id"] as? String, activityId)
+
+        // 2. Ringing call on Phone B -> persistent call activity -> Answer callback -> Ended clears
+        try peerB.sendToMac(.callState(CallState(callId: "call-99", state: .ringing, name: "Dana", number: "+15550100")))
+        try await Task.sleep(for: .milliseconds(60))
+
+        let callFrames = try capture.popAll().filter { ($0["method"] as? String) == "set_live_activity" }
+        let callPayload = try XCTUnwrap(callFrames.last?["payload"] as? [String: Any])
+        XCTAssertEqual(callPayload["is_persistent"] as? Bool, true)
+        let callJSON = String(data: try JSONSerialization.data(withJSONObject: callPayload), encoding: .utf8) ?? ""
+        XCTAssertTrue(callJSON.contains("Galaxy S25"))
+
+        let callExpanded = try XCTUnwrap(callPayload["expanded"] as? [String: Any])
+        let callChildren = try XCTUnwrap(callExpanded["children"] as? [[String: Any]])
+        let btnGroup = try XCTUnwrap(callChildren.first(where: { ($0["type"] as? String) == "button_group" }))
+        let buttons = try XCTUnwrap(btnGroup["buttons"] as? [[String: Any]])
+        let answerActionId = try XCTUnwrap(buttons.first(where: { ($0["title"] as? String) == "Answer" })?["action_id"] as? String)
+
+        let ansData = try JSONSerialization.data(withJSONObject: ["name": "button_clicked", "action_id": answerActionId])
+        try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "button_clicked", payloadData: ansData))
+        try await Task.sleep(for: .milliseconds(40))
+        XCTAssertTrue(peerB.sentFromMac().contains(where: {
+            if case .callAction(let act) = $0 {
+                return act.callId == "call-99" && act.action == .answer
+            }
+            return false
+        }))
+
+        try peerB.sendToMac(.callState(CallState(callId: "call-99", state: .ended, name: "Dana", number: "+15550100")))
+        try await Task.sleep(for: .milliseconds(50))
+        let clearCall = try capture.popAll().filter { ($0["method"] as? String) == "clear_live_activity" }
+        XCTAssertEqual(
+            (clearCall.last?["payload"] as? [String: Any])?["id"] as? String,
+            RelayLiveActivityBuilder.callActivityId(deviceId: "phone-b", callId: "call-99")
+        )
+
+        // 3. Low battery warning & Ring Phone persistence
+        try peerA.sendToMac(.deviceStatus(DeviceStatus(battery: 12, charging: false)))
+        try peerA.sendToMac(.ringState(RingState(ringing: true)))
+        try await Task.sleep(for: .milliseconds(50))
+        let extraFrames = try capture.popAll().filter { ($0["method"] as? String) == "set_live_activity" }
+        let extraIds = extraFrames.compactMap { ($0["payload"] as? [String: Any])?["id"] as? String }
+        XCTAssertTrue(extraIds.contains("relay.battery.phone-a"))
+        XCTAssertTrue(extraIds.contains("relay.ring.phone-a"))
+
+        // 4. Transfer received with Open & Show in Finder callbacks
+        let savedFile = stateRoot.appending(path: "photo.jpg")
+        try Data("img".utf8).write(to: savedFile)
+        let now = Date()
+        var rec = TransferRecord(
+            id: "tx-1",
+            direction: .fromPhone,
+            name: "photo.jpg",
+            size: 3,
+            mime: "image/jpeg",
+            phase: .done,
+            bytesDone: 3,
+            createdAt: now,
+            updatedAt: now
+        )
+        rec.savedURL = savedFile
+        await controller.handleRelayEvent(RelayEvent(
+            deviceId: "phone-a",
+            deviceName: "Pixel 9",
+            platform: .android,
+            kind: .transferReceived(rec)
+        ))
+        let txFrames = try capture.popAll().filter { ($0["method"] as? String) == "set_live_activity" }
+        let txPayload = try XCTUnwrap(txFrames.last?["payload"] as? [String: Any])
+        let txGroup = ((txPayload["expanded"] as? [String: Any])?["children"] as? [[String: Any]])?
+            .first(where: { ($0["type"] as? String) == "button_group" })
+        let txButtons = try XCTUnwrap(txGroup?["buttons"] as? [[String: Any]])
+        let revealId = try XCTUnwrap(txButtons.first(where: { ($0["title"] as? String) == "Show in Finder" })?["action_id"] as? String)
+        let revealData = try JSONSerialization.data(withJSONObject: ["name": "button_clicked", "action_id": revealId])
+        try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "button_clicked", payloadData: revealData))
+        XCTAssertEqual(revealedURLs.withLockedValue { $0 }, [savedFile])
+
+        await controller.stop()
+    }
+}
