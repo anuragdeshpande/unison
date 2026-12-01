@@ -343,6 +343,14 @@ extension RelaySettingsPaneBuilder {
                     "is_on": policy.mirrorKeepOnTop,
                     "action_id": "relay.mirror.keep_on_top",
                 ],
+                [
+                    "type": "toggle",
+                    "id": "relay_mirror_show_taps",
+                    "label": "Show Taps on Phone While Mirroring",
+                    "subtitle": "Temporarily enable Android's 'Show taps' touch indicator over ADB while mirroring and restore it when mirroring ends",
+                    "is_on": policy.mirrorShowTaps,
+                    "action_id": "relay.mirror.show_taps",
+                ],
             ],
         ]
     }

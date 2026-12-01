@@ -1,3 +1,5 @@
+import AppKit
+import CoreGraphics
 import Foundation
 import MacDroidCore
 import RelayCore
@@ -67,5 +69,102 @@ public enum RelayMirrorInputBridge {
         case .text(let value): return .text(value)
         case .paste, .leaveFullScreen, .swallow: return nil
         }
+    }
+}
+
+/// Computes true 1:1 physical screen-point dimensions so placing a phone against the Mac screen matches its size.
+public enum RelayMirrorWindowSizing {
+    /// Physical screen width in millimeters for common device classes.
+    public static func estimatedPhysicalWidthMm(model: String, platform: DevicePlatform) -> CGFloat {
+        let lower = model.lowercased()
+        if lower.contains("duo") || lower.contains("fold") {
+            return 130.0
+        }
+        if lower.contains("tab") || lower.contains("ipad") {
+            return 175.0
+        }
+        if lower.contains("xl") || lower.contains("pro max") || lower.contains("ultra") || lower.contains("plus") {
+            return 76.6
+        }
+        if lower.contains("mini") || lower.contains("se") {
+            return 64.2
+        }
+        return platform == .ios ? 71.5 : 72.0
+    }
+
+    /// Calculates window content size matching physical millimeters using `CGDisplayScreenSize`, clamped to screen visible height.
+    public static func physicalWindowSize(
+        model: String,
+        platform: DevicePlatform,
+        aspect: CGSize,
+        screenFrame: CGRect,
+        screenPhysicalSizeMm: CGSize,
+        chromeHeight: CGFloat = 36.0
+    ) -> CGSize {
+        let safeAspectW = max(1.0, aspect.width)
+        let safeAspectH = max(1.0, aspect.height)
+        let aspectRatio = safeAspectH / safeAspectW
+
+        let pointsPerMm: CGFloat = (screenPhysicalSizeMm.width > 40.0 && screenFrame.width > 200.0)
+            ? (screenFrame.width / screenPhysicalSizeMm.width)
+            : 4.5
+
+        let widthMm = estimatedPhysicalWidthMm(model: model, platform: platform)
+        let physicalW = widthMm * pointsPerMm
+        let maxW = max(240.0, screenFrame.width * 0.75)
+        let maxH = max(320.0, screenFrame.height * 0.88 - chromeHeight)
+
+        var contentW = min(max(220.0, physicalW), maxW)
+        var contentH = (contentW * aspectRatio).rounded()
+        if contentH > maxH {
+            contentH = maxH
+            contentW = (contentH / aspectRatio).rounded()
+        }
+        return CGSize(width: contentW.rounded(), height: (contentH + chromeHeight).rounded())
+    }
+}
+
+/// Live AppKit desktop launcher wiring floating 1:1 mirror windows and native `NSOpenPanel` pickers into `RelayExtension`.
+public struct LiveRelayAuxiliarySurfaceLauncher: RelayAuxiliarySurfaceLauncher {
+    private let engine: RelayEngine
+    private let onRecordingSaved: (@Sendable (URL, Int64) -> Void)?
+
+    public init(engine: RelayEngine, onRecordingSaved: (@Sendable (URL, Int64) -> Void)? = nil) {
+        self.engine = engine
+        self.onRecordingSaved = onRecordingSaved
+    }
+
+    public func open(_ request: RelayAuxiliarySurfaceRequest) async -> Bool {
+        switch request {
+        case .mirror(let deviceId, let policy):
+            await RelayMirrorWindowManager.shared.openMirror(
+                deviceId: deviceId,
+                engine: engine,
+                policy: policy,
+                onRecordingSaved: onRecordingSaved
+            )
+            return true
+        case .photos:
+            return true
+        case .sendFilePicker(let deviceId):
+            Task { @MainActor in
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = true
+                panel.canChooseDirectories = false
+                panel.allowsMultipleSelection = true
+                panel.prompt = "Send to Phone"
+                NSApp.activate(ignoringOtherApps: true)
+                let paths = panel.runModal() == .OK ? panel.urls.map(\.path) : []
+                guard !paths.isEmpty else { return }
+                Task.detached {
+                    _ = try? await engine.execute(.sendFiles(target: .device(deviceId), paths: paths))
+                }
+            }
+            return true
+        }
+    }
+
+    public func closeMirror(deviceId: String) async {
+        await RelayMirrorWindowManager.shared.closeMirror(deviceId: deviceId)
     }
 }

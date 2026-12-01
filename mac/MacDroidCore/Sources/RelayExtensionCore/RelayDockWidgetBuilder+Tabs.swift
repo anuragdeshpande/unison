@@ -412,7 +412,9 @@ extension RelayDockWidgetBuilder {
                         "corner_radius": 6.0,
                     ]]
                 } else {
-                    row["icon"] = rec.direction == .toPhone ? "arrow.up.doc" : "arrow.down.doc"
+                    row["icon"] = rec.mime.lowercased().hasPrefix("video/")
+                        ? "film"
+                        : (rec.direction == .toPhone ? "arrow.up.doc" : "arrow.down.doc")
                     row["leading"] = [[String: Any]]()
                 }
                 nodes.append(row)

@@ -21,6 +21,7 @@ final class RelayMirrorRenderer: MirrorFrameSink, @unchecked Sendable {
     private var waiting = 0
     private var format: CMVideoFormatDescription?
     private var backlog = VideoBacklog()
+    private var activeRecorder: RelayMirrorRecorder?
     private let requestKeyFrame: @Sendable () -> Void
 
     @MainActor
@@ -52,7 +53,17 @@ final class RelayMirrorRenderer: MirrorFrameSink, @unchecked Sendable {
         }
     }
 
+    func setRecorder(_ recorder: RelayMirrorRecorder?) {
+        videoQueue.async { [self] in
+            lock.withLock { activeRecorder = recorder }
+            if recorder != nil && format != nil {
+                requestKeyFrame()
+            }
+        }
+    }
+
     func stop() {
+        lock.withLock { activeRecorder = nil }
         videoQueue.async { [self] in
             format = nil
             backlog = VideoBacklog()
@@ -108,10 +119,16 @@ final class RelayMirrorRenderer: MirrorFrameSink, @unchecked Sendable {
             return
         }
         guard let sample = try? H264.sampleBuffer(accessUnit: frame.payload, format: format) else { return }
+        if let recorder = lock.withLock({ activeRecorder }) {
+            recorder.appendH264Sample(sample, format: format, isKeyFrame: frame.keyFrame)
+        }
         renderer.enqueue(sample)
     }
 
     private func playAudio(_ pcm: Data) {
+        if let recorder = lock.withLock({ activeRecorder }) {
+            recorder.appendPhoneAudioPCM(pcm)
+        }
         audioQueue.async { [self] in
             guard !isMuted, audioEngine.isRunning else { return }
             let frames = pcm.count / 4
@@ -150,6 +167,7 @@ final class RelayMirrorCanvasView: NSView {
     var pictureSize: CGSize = .zero
     var controlEnabled = false
     var onInput: (MirrorInputCommand) -> Void = { _ in }
+    var onLayoutBoundsChange: (() -> Void)?
     private var throttle = MoveThrottle()
     private var isDragging = false
 
@@ -173,6 +191,7 @@ final class RelayMirrorCanvasView: NSView {
     override func layout() {
         super.layout()
         displayLayer.frame = bounds
+        onLayoutBoundsChange?()
     }
 
     override func mouseDown(with event: NSEvent) {

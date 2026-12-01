@@ -242,6 +242,8 @@ extension RelayExtensionController {
                 if let b = boolValue(value) { policy.mirrorShowLatency = b }
             case "relay.mirror.keep_on_top":
                 if let b = boolValue(value) { policy.mirrorKeepOnTop = b }
+            case "relay.mirror.show_taps":
+                if let b = boolValue(value) { policy.mirrorShowTaps = b }
             case "relay.calls.enabled":
                 if let b = boolValue(value) { policy.incomingCallsEnabled = b }
             default:

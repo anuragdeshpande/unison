@@ -256,9 +256,9 @@ public actor RelayPhoneBridgeClient {
         return (true, "Synced live wallpaper from connected phone via ADB.")
     }
 
-    public func capturePhoneScreenshot(to destinationFolder: URL) async -> (savedPath: String?, pngData: Data?, message: String) {
+    private func resolveConnectedAdbTarget() async -> (adbBin: String, serial: String)? {
         guard let adbBin = Self.resolveAdbBinary() else {
-            return (nil, nil, "ADB unavailable on Mac. Enable Wireless Debugging to grab screenshots.")
+            return nil
         }
         let devicesOut = await Self.runAdb(binary: adbBin, arguments: ["devices"])
         var serial = devicesOut
@@ -286,11 +286,42 @@ public actor RelayPhoneBridgeClient {
                 .first
         }
 
-        guard let connectedSerial = serial else {
+        guard let connectedSerial = serial else { return nil }
+        return (adbBin, connectedSerial)
+    }
+
+    /// Reads Android's system "Show taps" developer indicator (`settings get system show_touches`).
+    public func getAndroidShowTouches() async -> Bool? {
+        guard let target = await resolveConnectedAdbTarget() else { return nil }
+        let out = await Self.runAdb(
+            binary: target.adbBin,
+            arguments: ["-s", target.serial, "shell", "settings", "get", "system", "show_touches"]
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        if out == "1" { return true }
+        if out == "0" { return false }
+        return nil
+    }
+
+    /// Updates Android's system "Show taps" developer indicator (`settings put system show_touches`).
+    public func setAndroidShowTouches(_ enabled: Bool) async -> Bool {
+        guard let target = await resolveConnectedAdbTarget() else { return false }
+        let value = enabled ? "1" : "0"
+        _ = await Self.runAdb(
+            binary: target.adbBin,
+            arguments: ["-s", target.serial, "shell", "settings", "put", "system", "show_touches", value]
+        )
+        return (await getAndroidShowTouches()) == enabled
+    }
+
+    public func capturePhoneScreenshot(to destinationFolder: URL) async -> (savedPath: String?, pngData: Data?, message: String) {
+        guard Self.resolveAdbBinary() != nil else {
+            return (nil, nil, "ADB unavailable on Mac. Enable Wireless Debugging to grab screenshots.")
+        }
+        guard let target = await resolveConnectedAdbTarget() else {
             return (nil, nil, "Connect ADB / Wireless Debugging first to grab a phone screenshot.")
         }
 
-        let pngData = await Self.runAdbData(binary: adbBin, arguments: ["-s", connectedSerial, "exec-out", "screencap", "-p"])
+        let pngData = await Self.runAdbData(binary: target.adbBin, arguments: ["-s", target.serial, "exec-out", "screencap", "-p"])
         let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         guard pngData.count > 64, pngData.starts(with: pngSignature) else {
             return (nil, nil, "Screenshot did not return a valid PNG image from device.")

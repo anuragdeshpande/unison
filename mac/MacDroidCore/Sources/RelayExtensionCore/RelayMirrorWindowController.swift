@@ -3,58 +3,6 @@ import CoreGraphics
 import MacDroidCore
 import RelayCore
 
-/// Computes true 1:1 physical screen-point dimensions so placing a phone against the Mac screen matches its size.
-public enum RelayMirrorWindowSizing {
-    /// Physical screen width in millimeters for common device classes.
-    public static func estimatedPhysicalWidthMm(model: String, platform: DevicePlatform) -> CGFloat {
-        let lower = model.lowercased()
-        if lower.contains("duo") || lower.contains("fold") {
-            return 130.0
-        }
-        if lower.contains("tab") || lower.contains("ipad") {
-            return 175.0
-        }
-        if lower.contains("xl") || lower.contains("pro max") || lower.contains("ultra") || lower.contains("plus") {
-            return 76.6
-        }
-        if lower.contains("mini") || lower.contains("se") {
-            return 64.2
-        }
-        return platform == .ios ? 71.5 : 72.0
-    }
-
-    /// Calculates window content size matching physical millimeters using `CGDisplayScreenSize`, clamped to screen visible height.
-    public static func physicalWindowSize(
-        model: String,
-        platform: DevicePlatform,
-        aspect: CGSize,
-        screenFrame: CGRect,
-        screenPhysicalSizeMm: CGSize,
-        chromeHeight: CGFloat = 34.0
-    ) -> CGSize {
-        let safeAspectW = max(1.0, aspect.width)
-        let safeAspectH = max(1.0, aspect.height)
-        let aspectRatio = safeAspectH / safeAspectW
-
-        let pointsPerMm: CGFloat = (screenPhysicalSizeMm.width > 40.0 && screenFrame.width > 200.0)
-            ? (screenFrame.width / screenPhysicalSizeMm.width)
-            : 4.5
-
-        let widthMm = estimatedPhysicalWidthMm(model: model, platform: platform)
-        let physicalW = widthMm * pointsPerMm
-        let maxW = max(240.0, screenFrame.width * 0.75)
-        let maxH = max(320.0, screenFrame.height * 0.88 - chromeHeight)
-
-        var contentW = min(max(220.0, physicalW), maxW)
-        var contentH = (contentW * aspectRatio).rounded()
-        if contentH > maxH {
-            contentH = maxH
-            contentW = (contentH / aspectRatio).rounded()
-        }
-        return CGSize(width: contentW.rounded(), height: (contentH + chromeHeight).rounded())
-    }
-}
-
 /// Manages active native 1:1 floating mirror windows on the Mac desktop for `RelayExtension`.
 @MainActor
 public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
@@ -69,8 +17,23 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         let canvas: RelayMirrorCanvasView
         let renderer: RelayMirrorRenderer
         let statusOverlay: NSTextField
-        let muteButton: NSButton
+        let studioBar: RelayMirrorStudioBar
+        let toastBanner = RelayMirrorStudioToast()
+        let cameraCapture = RelayMirrorCameraCapture()
+        let cameraOverlayView = RelayMirrorCameraOverlayView(frame: .zero)
+        let cameraBox: RelayMirrorRecordingCameraBox
+
         var isMuted: Bool
+        var isRecording = false
+        var isCameraOverlayOn = false
+        var isShowTapsOn = false
+        var recordingStartDate: Date?
+        var recordingTimer: Timer?
+        var activeRecorder: RelayMirrorRecorder?
+        var destinationFolder: URL
+        var showTapsCoordinator: RelayMirrorShowTapsCoordinator?
+        var onRecordingSaved: (@Sendable (URL, Int64) -> Void)?
+
         var aspect = CGSize(width: 9, height: 20)
         var stateTask: Task<Void, Never>?
         var onUserClose: (() -> Void)?
@@ -85,8 +48,10 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             platform: DevicePlatform,
             policy: DevicePolicy,
             renderer: RelayMirrorRenderer,
+            showTapsCoordinator: RelayMirrorShowTapsCoordinator?,
             onCommand: @escaping (MirrorInputCommand) -> Void,
             onToggleMute: @escaping (Bool) -> Void,
+            onRecordingSaved: (@Sendable (URL, Int64) -> Void)?,
             onUserClose: @escaping () -> Void,
             onRemoteStopped: @escaping () -> Void
         ) {
@@ -94,12 +59,38 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             self.modelName = modelName
             self.platform = platform
             self.renderer = renderer
+            self.showTapsCoordinator = showTapsCoordinator
+            self.onRecordingSaved = onRecordingSaved
             self.isMuted = !policy.mirrorAudio
+            self.isShowTapsOn = policy.mirrorShowTaps && platform == .android
+            self.destinationFolder = (policy.receiveFolderPath?.isEmpty == false)
+                ? URL(fileURLWithPath: policy.receiveFolderPath!, isDirectory: true)
+                : URL(fileURLWithPath: NSHomeDirectory() + "/Downloads", isDirectory: true)
+            self.cameraBox = RelayMirrorRecordingCameraBox(capture: cameraCapture)
             self.onUserClose = onUserClose
             self.onRemoteStopped = onRemoteStopped
             self.canvas = RelayMirrorCanvasView(displayLayer: renderer.layer)
             self.statusOverlay = NSTextField(labelWithString: "Tap Start on \(displayName)…")
-            self.muteButton = NSButton()
+
+            var barRef: RelayMirrorStudioBar?
+            weak var weakSelf: SessionWindow?
+            self.studioBar = RelayMirrorStudioBar(
+                isMuted: !policy.mirrorAudio,
+                supportsShowTaps: platform == .android,
+                onBack: { onCommand(.key(.back)) },
+                onHome: { onCommand(.key(.home)) },
+                onRecents: { onCommand(.key(.recents)) },
+                onToggleRecord: { weakSelf?.toggleRecording() },
+                onToggleCamera: { weakSelf?.toggleCameraOverlay() },
+                onToggleShowTaps: { weakSelf?.toggleShowTaps() },
+                onToggleMute: {
+                    guard let s = weakSelf else { return }
+                    s.isMuted.toggle()
+                    barRef?.setMuted(s.isMuted)
+                    onToggleMute(s.isMuted)
+                }
+            )
+            barRef = self.studioBar
 
             let screen = NSScreen.main ?? NSScreen.screens.first
             let screenFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
@@ -120,6 +111,7 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                 defer: false
             )
             super.init()
+            weakSelf = self
 
             window.title = displayName
             window.titlebarAppearsTransparent = true
@@ -130,16 +122,25 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             window.delegate = self
 
             canvas.onInput = onCommand
-            setupContent(displayName: displayName, winSize: winSize, onCommand: onCommand, onToggleMute: onToggleMute)
+            setupContent(winSize: winSize)
             window.center()
+
+            if platform == .android {
+                studioBar.setShowTapsActive(isShowTapsOn)
+                Task { [weak self] in
+                    let applied = await self?.showTapsCoordinator?.beginSession(desiredEnabled: policy.mirrorShowTaps) ?? false
+                    await MainActor.run {
+                        guard let self else { return }
+                        if policy.mirrorShowTaps {
+                            self.isShowTapsOn = applied
+                            self.studioBar.setShowTapsActive(applied)
+                        }
+                    }
+                }
+            }
         }
 
-        private func setupContent(
-            displayName: String,
-            winSize: CGSize,
-            onCommand: @escaping (MirrorInputCommand) -> Void,
-            onToggleMute: @escaping (Bool) -> Void
-        ) {
+        private func setupContent(winSize: CGSize) {
             let root = NSView(frame: NSRect(origin: .zero, size: winSize))
             canvas.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(canvas)
@@ -151,73 +152,172 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             statusOverlay.translatesAutoresizingMaskIntoConstraints = false
             canvas.addSubview(statusOverlay)
 
-            let bar = NSVisualEffectView()
-            bar.material = .hudWindow
-            bar.blendingMode = .withinWindow
-            bar.state = .active
-            bar.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(bar)
+            toastBanner.translatesAutoresizingMaskIntoConstraints = false
+            canvas.addSubview(toastBanner)
 
-            let backBtn = Self.makeBarButton(symbol: "chevron.left", tip: "Back") { onCommand(.key(.back)) }
-            let homeBtn = Self.makeBarButton(symbol: "circle", tip: "Home") { onCommand(.key(.home)) }
-            let recentsBtn = Self.makeBarButton(symbol: "square", tip: "Recents") { onCommand(.key(.recents)) }
+            cameraOverlayView.isHidden = true
+            cameraOverlayView.boundsProvider = { [weak self] in
+                guard let self else { return .zero }
+                return InputMapper.pictureRect(in: self.canvas.bounds.size, picture: self.effectivePictureSize)
+            }
+            cameraOverlayView.onLayoutChange = { [weak self] nextLayout in
+                self?.cameraBox.setLayout(nextLayout)
+            }
+            canvas.addSubview(cameraOverlayView)
+            canvas.onLayoutBoundsChange = { [weak self] in
+                guard let self, self.isCameraOverlayOn else { return }
+                self.cameraOverlayView.reposition()
+            }
 
-            muteButton.image = NSImage(systemSymbolName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", accessibilityDescription: "Mute")
-            muteButton.isBordered = false
-            muteButton.contentTintColor = .white
-            muteButton.target = self
-            muteButton.action = #selector(muteClicked)
-            muteButton.translatesAutoresizingMaskIntoConstraints = false
-            self.toggleMuteHandler = onToggleMute
-
-            let stack = NSStackView(views: [backBtn, homeBtn, recentsBtn, NSView(), muteButton])
-            stack.orientation = NSUserInterfaceLayoutOrientation.horizontal
-            stack.spacing = 14
-            stack.alignment = NSLayoutConstraint.Attribute.centerY
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            bar.addSubview(stack)
+            studioBar.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(studioBar)
 
             NSLayoutConstraint.activate([
                 canvas.topAnchor.constraint(equalTo: root.topAnchor),
                 canvas.leadingAnchor.constraint(equalTo: root.leadingAnchor),
                 canvas.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                canvas.bottomAnchor.constraint(equalTo: bar.topAnchor),
+                canvas.bottomAnchor.constraint(equalTo: studioBar.topAnchor),
 
                 statusOverlay.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
                 statusOverlay.centerYAnchor.constraint(equalTo: canvas.centerYAnchor),
                 statusOverlay.widthAnchor.constraint(lessThanOrEqualTo: canvas.widthAnchor, constant: -24),
 
-                bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-                bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-                bar.heightAnchor.constraint(equalToConstant: 34),
+                toastBanner.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 28),
+                toastBanner.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
+                toastBanner.widthAnchor.constraint(lessThanOrEqualTo: canvas.widthAnchor, constant: -20),
 
-                stack.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 14),
-                stack.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -14),
-                stack.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+                studioBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                studioBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                studioBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             ])
             window.contentView = root
         }
 
-        private var toggleMuteHandler: ((Bool) -> Void)?
-
-        @objc private func muteClicked() {
-            isMuted.toggle()
-            muteButton.image = NSImage(systemSymbolName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", accessibilityDescription: "Mute")
-            toggleMuteHandler?(isMuted)
+        private var effectivePictureSize: CGSize {
+            canvas.pictureSize.width > 0 ? canvas.pictureSize : aspect
         }
 
-        private static func makeBarButton(symbol: String, tip: String, action: @escaping () -> Void) -> NSButton {
-            let box = ClosureActionBox(action: action)
-            let btn = NSButton()
-            btn.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)
-            btn.isBordered = false
-            btn.contentTintColor = .white
-            btn.toolTip = tip
-            btn.target = box
-            btn.action = #selector(ClosureActionBox.invoke)
-            objc_setAssociatedObject(btn, &ClosureActionBox.key, box, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            return btn
+        private func toggleRecording() {
+            if isRecording {
+                stopActiveRecording(announce: true)
+                return
+            }
+            let recorder = RelayMirrorRecorder(
+                destinationFolder: destinationFolder,
+                cameraProvider: { [cameraBox] in cameraBox.snapshot() }
+            )
+            activeRecorder = recorder
+            isRecording = true
+            recordingStartDate = Date()
+            studioBar.setRecording(true, elapsedSeconds: 0)
+            renderer.setRecorder(recorder)
+
+            recordingTimer?.invalidate()
+            recordingTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isRecording, let start = self.recordingStartDate else { return }
+                    self.studioBar.setRecording(true, elapsedSeconds: Int(Date().timeIntervalSince(start)))
+                }
+            }
+            toastBanner.show("Recording started…", duration: 1.6)
+        }
+
+        private func stopActiveRecording(announce: Bool) {
+            guard isRecording, let recorder = activeRecorder else { return }
+            isRecording = false
+            activeRecorder = nil
+            recordingTimer?.invalidate()
+            recordingTimer = nil
+            recordingStartDate = nil
+            renderer.setRecorder(nil)
+            studioBar.setRecording(false)
+
+            let savedCallback = onRecordingSaved
+            let showToast = announce
+            Task { [weak self] in
+                do {
+                    if let result = try await recorder.stop() {
+                        savedCallback?(result.fileURL, result.byteCount)
+                        if showToast {
+                            await MainActor.run {
+                                self?.toastBanner.show("Saved \(result.fileURL.lastPathComponent)", duration: 3.0)
+                            }
+                        }
+                    } else if showToast {
+                        await MainActor.run {
+                            self?.toastBanner.show("No video frames captured yet.", duration: 2.2)
+                        }
+                    }
+                } catch {
+                    await MainActor.run {
+                        self?.toastBanner.show("Recording error: \(error.localizedDescription)", duration: 3.0)
+                    }
+                }
+            }
+        }
+
+        private func toggleCameraOverlay() {
+            if isCameraOverlayOn {
+                isCameraOverlayOn = false
+                cameraBox.setEnabled(false)
+                cameraOverlayView.isHidden = true
+                cameraOverlayView.attachPreviewLayer(nil)
+                cameraCapture.stop()
+                studioBar.setCameraActive(false)
+                return
+            }
+
+            Task { [weak self] in
+                guard let self else { return }
+                let result = await self.cameraCapture.start()
+                await MainActor.run {
+                    guard result.ok, let layer = self.cameraCapture.makePreviewLayer() else {
+                        self.toastBanner.show(result.error ?? "Front camera unavailable.", duration: 3.2)
+                        return
+                    }
+                    self.isCameraOverlayOn = true
+                    self.cameraBox.setLayout(self.cameraOverlayView.layoutState)
+                    self.cameraBox.setEnabled(true)
+                    self.cameraOverlayView.attachPreviewLayer(layer)
+                    self.cameraOverlayView.reposition()
+                    self.cameraOverlayView.isHidden = false
+                    self.studioBar.setCameraActive(true)
+                    self.toastBanner.show("Drag camera bubble · Double-click to resize", duration: 2.4)
+                }
+            }
+        }
+
+        private func toggleShowTaps() {
+            guard platform == .android, let coordinator = showTapsCoordinator else { return }
+            let target = !isShowTapsOn
+            Task { [weak self] in
+                let applied = await coordinator.setEnabled(target)
+                await MainActor.run {
+                    guard let self else { return }
+                    if applied {
+                        self.isShowTapsOn = target
+                        self.studioBar.setShowTapsActive(target)
+                        self.toastBanner.show(target ? "Show taps enabled on phone" : "Show taps disabled", duration: 1.8)
+                    } else {
+                        self.toastBanner.show("Connect ADB / Wireless Debugging to toggle Show taps", duration: 3.0)
+                    }
+                }
+            }
+        }
+
+        func cleanupStudioResources() {
+            stopActiveRecording(announce: false)
+            if isCameraOverlayOn {
+                isCameraOverlayOn = false
+                cameraBox.setEnabled(false)
+                cameraOverlayView.isHidden = true
+                cameraOverlayView.attachPreviewLayer(nil)
+                cameraCapture.stop()
+                studioBar.setCameraActive(false)
+            }
+            if let coordinator = showTapsCoordinator {
+                Task { await coordinator.endSession() }
+            }
         }
 
         func updatePhase(_ state: MirrorState) {
@@ -243,6 +343,9 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                 } else {
                     resizePreservingPhysicalScale()
                 }
+                if isCameraOverlayOn {
+                    cameraOverlayView.reposition()
+                }
                 if !window.isVisible {
                     window.center()
                 }
@@ -254,6 +357,7 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
                 // tears down the newly started mirror session.
                 guard sawActivePhase, !isCleaningUp else { return }
                 isCleaningUp = true
+                cleanupStudioResources()
                 statusOverlay.stringValue = "Mirror stopped (\(reason))"
                 statusOverlay.isHidden = false
                 stateTask?.cancel()
@@ -286,6 +390,7 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         func windowWillClose(_ notification: Notification) {
             guard !isCleaningUp else { return }
             isCleaningUp = true
+            cleanupStudioResources()
             stateTask?.cancel()
             stateTask = nil
             renderer.stop()
@@ -296,16 +401,14 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         }
     }
 
-    private final class ClosureActionBox: NSObject {
-        nonisolated(unsafe) static var key: UInt8 = 0
-        let action: () -> Void
-        init(action: @escaping () -> Void) { self.action = action }
-        @objc func invoke() { action() }
-    }
-
     private var windowsByDevice: [String: SessionWindow] = [:]
 
-    func openMirror(deviceId: String, engine: RelayEngine, policy: DevicePolicy) async {
+    func openMirror(
+        deviceId: String,
+        engine: RelayEngine,
+        policy: DevicePolicy,
+        onRecordingSaved: (@Sendable (URL, Int64) -> Void)? = nil
+    ) async {
         guard let entity = await engine.registry.entity(id: deviceId) else { return }
         if let existing = windowsByDevice[deviceId] {
             let currentState = await entity.mirror.state
@@ -318,6 +421,8 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
         }
         await entity.mirror.setSink(renderer)
 
+        let phoneBridge = await entity.extensions
+        let showTaps = RelayMirrorShowTapsCoordinator(backend: RelayPhoneBridgeShowTapsBackend(bridge: phoneBridge))
         let sessionWin = SessionWindow(
             deviceId: deviceId,
             displayName: record.displayName,
@@ -325,12 +430,14 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
             platform: record.platform,
             policy: policy,
             renderer: renderer,
+            showTapsCoordinator: showTaps,
             onCommand: { cmd in
                 Task { _ = try? await engine.execute(.sendMirrorInput(deviceId: deviceId, input: cmd)) }
             },
             onToggleMute: { muted in
                 renderer.setMuted(muted)
             },
+            onRecordingSaved: onRecordingSaved,
             onUserClose: { [weak self] in
                 self?.windowsByDevice.removeValue(forKey: deviceId)
                 Task {
@@ -359,6 +466,7 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
 
     func closeMirror(deviceId: String) {
         guard let existing = windowsByDevice.removeValue(forKey: deviceId) else { return }
+        existing.cleanupStudioResources()
         existing.onUserClose = nil
         existing.onRemoteStopped = nil
         existing.stateTask?.cancel()
@@ -373,43 +481,5 @@ public final class RelayMirrorWindowManager: NSObject, NSWindowDelegate {
 
     internal func applyMirrorStateForTesting(deviceId: String, state: MirrorState) {
         windowsByDevice[deviceId]?.updatePhase(state)
-    }
-}
-
-/// Live AppKit desktop launcher wiring floating 1:1 mirror windows and native `NSOpenPanel` pickers into `RelayExtension`.
-public struct LiveRelayAuxiliarySurfaceLauncher: RelayAuxiliarySurfaceLauncher {
-    private let engine: RelayEngine
-
-    public init(engine: RelayEngine) {
-        self.engine = engine
-    }
-
-    public func open(_ request: RelayAuxiliarySurfaceRequest) async -> Bool {
-        switch request {
-        case .mirror(let deviceId, let policy):
-            await RelayMirrorWindowManager.shared.openMirror(deviceId: deviceId, engine: engine, policy: policy)
-            return true
-        case .photos:
-            return true
-        case .sendFilePicker(let deviceId):
-            Task { @MainActor in
-                let panel = NSOpenPanel()
-                panel.canChooseFiles = true
-                panel.canChooseDirectories = false
-                panel.allowsMultipleSelection = true
-                panel.prompt = "Send to Phone"
-                NSApp.activate(ignoringOtherApps: true)
-                let paths = panel.runModal() == .OK ? panel.urls.map(\.path) : []
-                guard !paths.isEmpty else { return }
-                Task.detached {
-                    _ = try? await engine.execute(.sendFiles(target: .device(deviceId), paths: paths))
-                }
-            }
-            return true
-        }
-    }
-
-    public func closeMirror(deviceId: String) async {
-        await RelayMirrorWindowManager.shared.closeMirror(deviceId: deviceId)
     }
 }

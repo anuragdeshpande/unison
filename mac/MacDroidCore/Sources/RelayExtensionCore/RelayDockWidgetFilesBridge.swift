@@ -154,31 +154,51 @@ extension RelayExtensionController {
             let savedURL = URL(fileURLWithPath: savedPath)
             let attrsSize = (try? FileManager.default.attributesOfItem(atPath: savedPath)[.size] as? NSNumber)?.int64Value
             let byteCount = attrsSize ?? Int64(result.pngData?.count ?? 0)
-            let now = Date()
-            let screenshotRecord = TransferRecord(
-                id: "scr-\(UUID().uuidString.lowercased())",
-                direction: .fromPhone,
-                name: savedURL.lastPathComponent,
-                size: byteCount,
-                mime: "image/png",
-                phase: .done,
-                bytesDone: byteCount,
-                folder: destRoot,
-                savedURL: savedURL,
-                createdAt: now,
-                updatedAt: now,
-                purpose: .cameraCapture
-            )
-            recentScreenshotTransfers.insert(screenshotRecord, at: 0)
-            if recentScreenshotTransfers.count > 10 {
-                recentScreenshotTransfers = Array(recentScreenshotTransfers.prefix(10))
-            }
-            if settingsStore.current.autoOpenCapturedMedia,
-               autoOpenedCapturePaths.insert(savedPath).inserted {
-                openFileURL(savedURL)
-            }
+            await recordCapturedMediaFile(url: savedURL, byteCount: byteCount, mime: "image/png", statusMessage: result.message)
+        } else {
+            dockStatusNotice = result.message
         }
-        dockStatusNotice = result.message
+        await loadMacDirectory(path: macCurrentPath)
+        try? await publishDockWidget(force: true)
+    }
+
+    /// Surfaces saved phone screenshots and mirror recordings in Files -> Transfers and honors Auto-Open.
+    public func recordCapturedMediaFile(
+        url savedURL: URL,
+        byteCount: Int64,
+        mime: String,
+        statusMessage: String? = nil
+    ) async {
+        let savedPath = savedURL.path(percentEncoded: false)
+        let prefix = mime.hasPrefix("video/") ? "rec-" : "scr-"
+        let now = Date()
+        let record = TransferRecord(
+            id: "\(prefix)\(UUID().uuidString.lowercased())",
+            direction: .fromPhone,
+            name: savedURL.lastPathComponent,
+            size: byteCount,
+            mime: mime,
+            phase: .done,
+            bytesDone: byteCount,
+            folder: savedURL.deletingLastPathComponent(),
+            savedURL: savedURL,
+            createdAt: now,
+            updatedAt: now,
+            purpose: .cameraCapture
+        )
+        recentScreenshotTransfers.insert(record, at: 0)
+        if recentScreenshotTransfers.count > 10 {
+            recentScreenshotTransfers = Array(recentScreenshotTransfers.prefix(10))
+        }
+        if settingsStore.current.autoOpenCapturedMedia,
+           autoOpenedCapturePaths.insert(savedPath).inserted {
+            openFileURL(savedURL)
+        }
+        if let statusMessage {
+            dockStatusNotice = statusMessage
+        } else {
+            dockStatusNotice = "Saved \(savedURL.lastPathComponent)."
+        }
         await loadMacDirectory(path: macCurrentPath)
         try? await publishDockWidget(force: true)
     }

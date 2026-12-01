@@ -96,9 +96,18 @@ enum RelayExtensionMain {
                 await engine.addAdapter(adapter)
             }
 
+            let controllerHook = RecordingHook()
             let launcher: any RelayAuxiliarySurfaceLauncher = headless
                 ? NoopRelayAuxiliarySurfaceLauncher()
-                : LiveRelayAuxiliarySurfaceLauncher(engine: engine)
+                : LiveRelayAuxiliarySurfaceLauncher(engine: engine) { url, byteCount in
+                    Task {
+                        await controllerHook.controller?.recordCapturedMediaFile(
+                            url: url,
+                            byteCount: byteCount,
+                            mime: "video/mp4"
+                        )
+                    }
+                }
 
             let controller = RelayExtensionController(
                 engine: engine,
@@ -108,6 +117,7 @@ enum RelayExtensionMain {
                 auxiliaryLauncher: launcher,
                 relayBinaryPath: relayBinaryPath
             )
+            controllerHook.controller = controller
 
             try await controller.start()
 
@@ -121,4 +131,8 @@ enum RelayExtensionMain {
             return 1
         }
     }
+}
+
+private final class RecordingHook: @unchecked Sendable {
+    var controller: RelayExtensionController?
 }

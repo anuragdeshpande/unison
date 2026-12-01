@@ -112,6 +112,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
     public var mirrorAudio: Bool
     public var mirrorKeepOnTop: Bool
     public var mirrorShowLatency: Bool
+    public var mirrorShowTaps: Bool
     public var mirrorVolumeLevel: Float
 
     public init(
@@ -127,6 +128,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         mirrorAudio: Bool = true,
         mirrorKeepOnTop: Bool = false,
         mirrorShowLatency: Bool = true,
+        mirrorShowTaps: Bool = false,
         mirrorVolumeLevel: Float = 1.0
     ) {
         self.receiveFolderPath = receiveFolderPath
@@ -141,7 +143,26 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         self.mirrorAudio = mirrorAudio
         self.mirrorKeepOnTop = mirrorKeepOnTop
         self.mirrorShowLatency = mirrorShowLatency
+        self.mirrorShowTaps = mirrorShowTaps
         self.mirrorVolumeLevel = mirrorVolumeLevel
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        receiveFolderPath = try c.decodeIfPresent(String.self, forKey: .receiveFolderPath)
+        askEachTime = try c.decodeIfPresent(Bool.self, forKey: .askEachTime) ?? false
+        notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true
+        clipboardSendEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardSendEnabled) ?? true
+        clipboardReceiveEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardReceiveEnabled) ?? true
+        clipboardHistoryCapacity = try c.decodeIfPresent(Int.self, forKey: .clipboardHistoryCapacity) ?? ClipboardHistory.defaultCapacity
+        incomingCallsEnabled = try c.decodeIfPresent(Bool.self, forKey: .incomingCallsEnabled) ?? true
+        mirrorQuality = try c.decodeIfPresent(Int.self, forKey: .mirrorQuality) ?? MirrorOptions.sharp
+        mirrorFPS = try c.decodeIfPresent(Int.self, forKey: .mirrorFPS) ?? 60
+        mirrorAudio = try c.decodeIfPresent(Bool.self, forKey: .mirrorAudio) ?? true
+        mirrorKeepOnTop = try c.decodeIfPresent(Bool.self, forKey: .mirrorKeepOnTop) ?? false
+        mirrorShowLatency = try c.decodeIfPresent(Bool.self, forKey: .mirrorShowLatency) ?? true
+        mirrorShowTaps = try c.decodeIfPresent(Bool.self, forKey: .mirrorShowTaps) ?? false
+        mirrorVolumeLevel = try c.decodeIfPresent(Float.self, forKey: .mirrorVolumeLevel) ?? 1.0
     }
 }
 
