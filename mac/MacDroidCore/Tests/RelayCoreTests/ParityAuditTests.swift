@@ -88,7 +88,16 @@ import Testing
             title: "Hi", text: "Body", postedAt: 10, actions: [],
             canReply: true, iconHash: "", isUpdate: false
         )))
-        try? await Task.sleep(for: .milliseconds(30))
+        var notificationArrived = false
+        for _ in 0..<25 {
+            if case .notifications(let map) = try await engine.execute(.listNotifications(target: .device(record.id))),
+               (map[record.id]?.count ?? 0) > 0 {
+                notificationArrived = true
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(notificationArrived)
         _ = try await engine.execute(.clearAllNotifications(target: .device(record.id)))
         if case .notifications(let map) = try await engine.execute(.listNotifications(target: .device(record.id))) {
             #expect(map[record.id]?.count == 0)
@@ -96,9 +105,16 @@ import Testing
 
         // 3. Clipboard broadcast + copy + resend
         await engine.broadcastLocalClipboard(.text("hello-relay"), changeCount: 42)
-        try? await Task.sleep(for: .milliseconds(30))
-        if case .clipboard(let clipMap) = try await engine.execute(.listClipboardHistory(target: .device(record.id))),
-           let itemId = clipMap[record.id]?.items.first?.id {
+        var clipboardItemId: String?
+        for _ in 0..<25 {
+            if case .clipboard(let clipMap) = try await engine.execute(.listClipboardHistory(target: .device(record.id))),
+               let itemId = clipMap[record.id]?.items.first?.id {
+                clipboardItemId = itemId
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        if let itemId = clipboardItemId {
             _ = try await engine.execute(.copyClipboardItem(deviceId: record.id, itemId: itemId))
             _ = try await engine.execute(.resendClipboardItem(deviceId: record.id, itemId: itemId))
         } else {
