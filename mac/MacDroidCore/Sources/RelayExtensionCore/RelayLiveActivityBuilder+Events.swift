@@ -113,12 +113,14 @@ extension RelayLiveActivityBuilder {
         let activityId = ringActivityId(deviceId: deviceId)
         return [
             "id": activityId,
+            "presentation_mode": "partial",
             "is_persistent": true,
             "duration_seconds": 86_400.0,
             "leading": compactPair(id: "\(activityId)_lead", icon: "bell.and.waves.left.and.right.fill", text: deviceName),
             "trailing": ["type": "badge", "id": "\(activityId)_badge", "label": "Ringing", "tone": "accent"],
             "expanded": verticalStack(id: "\(activityId)_exp", children: [
                 ["type": "divider", "id": "\(activityId)_div", "style": "centered_partial"],
+                ["type": "text", "id": "\(activityId)_title", "content": "Ringing \(deviceName)", "style": "headline", "bold": true],
                 ["type": "button", "id": "\(activityId)_stop", "title": "Stop Ringing", "icon": "bell.slash", "action_id": stopActionId, "style": "prominent"],
             ]),
         ]

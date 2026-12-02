@@ -196,23 +196,28 @@ public enum RelayLiveActivityBuilder {
 
         var detailChildren: [[String: Any]] = [
             ["type": "divider", "id": "\(activityId)_div", "style": "centered_partial"],
+            [
+                "type": "text",
+                "id": "\(activityId)_caller",
+                "content": caller,
+                "style": "headline",
+                "bold": true,
+            ],
         ]
-        var subtitleParts: [String] = []
+        var subtitleParts: [String] = [isRinging ? "Incoming Call" : "Active Call"]
         if let num = call.number, !num.isEmpty, num != caller {
             subtitleParts.append(num)
         }
         if multiDevice {
             subtitleParts.append(deviceName)
         }
-        if !subtitleParts.isEmpty {
-            detailChildren.append([
-                "type": "text",
-                "id": "\(activityId)_meta",
-                "content": subtitleParts.joined(separator: " · "),
-                "style": "secondary",
-                "bold": false,
-            ])
-        }
+        detailChildren.append([
+            "type": "text",
+            "id": "\(activityId)_meta",
+            "content": subtitleParts.joined(separator: " · "),
+            "style": "secondary",
+            "bold": false,
+        ])
 
         let actionButtons: [[String: Any]] = isRinging
             ? [
@@ -265,6 +270,7 @@ public enum RelayLiveActivityBuilder {
 
         return [
             "id": activityId,
+            "presentation_mode": "partial",
             "is_persistent": true,
             "duration_seconds": 86_400.0,
             "leading": compactPair(id: "\(activityId)_lead", icon: leadIcon, text: truncated(leadingLabel, limit: 28)),

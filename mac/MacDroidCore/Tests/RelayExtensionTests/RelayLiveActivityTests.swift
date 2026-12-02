@@ -445,4 +445,50 @@ final class RelayLiveActivityTests: XCTestCase {
 
         await controller.stop()
     }
+
+    func testIncomingCallAndActiveCallSingleDevicePayloadsIncludeCallerTextAndActionButtons() throws {
+        let ringingCall = CallInfo(callId: "c-ring", name: nil, number: "+15550199", phase: .ringing, since: nil)
+        let ringingPayload = RelayLiveActivityBuilder.callActivity(
+            deviceId: "dev-1",
+            deviceName: "Pixel 11 Pro XL",
+            multiDevice: false,
+            call: ringingCall,
+            answerActionId: "ans-1",
+            declineActionId: "dec-1",
+            hangUpActionId: "hup-1"
+        )
+        XCTAssertEqual(ringingPayload["presentation_mode"] as? String, "partial")
+        let expanded = try XCTUnwrap(ringingPayload["expanded"] as? [String: Any])
+        let children = try XCTUnwrap(expanded["children"] as? [[String: Any]])
+        let headline = try XCTUnwrap(children.first(where: { ($0["id"] as? String)?.hasSuffix("_caller") == true }))
+        XCTAssertEqual(headline["content"] as? String, "+15550199")
+        XCTAssertEqual(headline["style"] as? String, "headline")
+        let meta = try XCTUnwrap(children.first(where: { ($0["id"] as? String)?.hasSuffix("_meta") == true }))
+        XCTAssertEqual(meta["content"] as? String, "Incoming Call")
+        let btnGroup = try XCTUnwrap(children.first(where: { ($0["type"] as? String) == "button_group" }))
+        let buttons = try XCTUnwrap(btnGroup["buttons"] as? [[String: Any]])
+        XCTAssertEqual(buttons.compactMap { $0["title"] as? String }, ["Answer", "Decline"])
+
+        let activeCall = CallInfo(callId: "c-act", name: "Alex", number: "+15550199", phase: .active, since: nil)
+        let activePayload = RelayLiveActivityBuilder.callActivity(
+            deviceId: "dev-1",
+            deviceName: "Pixel 11 Pro XL",
+            multiDevice: true,
+            call: activeCall,
+            answerActionId: "ans-2",
+            declineActionId: "dec-2",
+            hangUpActionId: "hup-2"
+        )
+        XCTAssertEqual(activePayload["presentation_mode"] as? String, "partial")
+        let activeChildren = try XCTUnwrap((activePayload["expanded"] as? [String: Any])?["children"] as? [[String: Any]])
+        let activeMeta = try XCTUnwrap(activeChildren.first(where: { ($0["id"] as? String)?.hasSuffix("_meta") == true }))
+        XCTAssertEqual(activeMeta["content"] as? String, "Active Call · +15550199 · Pixel 11 Pro XL")
+        let activeButtons = try XCTUnwrap(activeChildren.first(where: { ($0["type"] as? String) == "button_group" })?["buttons"] as? [[String: Any]])
+        XCTAssertEqual(activeButtons.compactMap { $0["title"] as? String }, ["Hang Up"])
+
+        let ringPayload = RelayLiveActivityBuilder.ringActivity(deviceId: "dev-1", deviceName: "Pixel 11 Pro XL", stopActionId: "stop-1")
+        XCTAssertEqual(ringPayload["presentation_mode"] as? String, "partial")
+        let ringChildren = try XCTUnwrap((ringPayload["expanded"] as? [String: Any])?["children"] as? [[String: Any]])
+        XCTAssertTrue(ringChildren.contains(where: { ($0["style"] as? String) == "headline" && ($0["content"] as? String) == "Ringing Pixel 11 Pro XL" }))
+    }
 }
