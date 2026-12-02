@@ -17,7 +17,7 @@ jobs:
     runs-on: macos-26
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Read extension-manifest.json & validate schema
         id: manifest
@@ -39,6 +39,14 @@ jobs:
               out.write(f"executable={m['executable']}\n")
               out.write(f"slug={slug}\n")
           PY
+
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@v6
+        with:
+          path: mac/MacDroidCore/.build
+          key: ${{ runner.os }}-spm-${{ hashFiles('mac/MacDroidCore/Package.swift', 'mac/MacDroidCore/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
 
       - name: Run Swift tests & build release binaries
         run: |
@@ -70,7 +78,13 @@ jobs:
           echo "${SHA256}  ${ARCHIVE}" > "dist/${ARCHIVE}.sha256"
 
           TAG="v${VERSION}"
-          ARTIFACT_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${ARCHIVE}"
+          TARGET_REPO="${{ vars.ARTIFACT_RELEASE_REPO || 'anuragdeshpande/homebrew-tap' }}"
+          if [ "$TARGET_REPO" != "${{ github.repository }}" ]; then
+            RELEASE_TAG="ext-${SLUG}-v${VERSION}"
+          else
+            RELEASE_TAG="${TAG}"
+          fi
+          ARTIFACT_URL="https://github.com/${TARGET_REPO}/releases/download/${RELEASE_TAG}/${ARCHIVE}"
 
           python3 - <<PY
           import json
@@ -101,10 +115,12 @@ jobs:
           echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
           echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
           echo "size_bytes=${SIZE_BYTES}" >> "$GITHUB_OUTPUT"
+          echo "target_repo=${TARGET_REPO}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
           cat dist/store-release-metadata.json
 
       - name: Upload Store package artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: archipelago-store-package-${{ steps.manifest.outputs.slug }}-${{ steps.manifest.outputs.version }}
           path: |
@@ -114,15 +130,59 @@ jobs:
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/*.tar.gz
-            dist/*.tar.gz.sha256
-            dist/store-release-metadata.json
-          body: |
-            ## ${{ steps.manifest.outputs.name }} v${{ steps.manifest.outputs.version }}
+        env:
+          TARGET_REPO: ${{ steps.pkg.outputs.target_repo }}
+          RELEASE_TAG: ${{ steps.pkg.outputs.release_tag }}
+          EXT_NAME: ${{ steps.manifest.outputs.name }}
+          EXT_VERSION: ${{ steps.manifest.outputs.version }}
+          ARCHIVE: ${{ steps.pkg.outputs.archive }}
+          SHA256: ${{ steps.pkg.outputs.sha256 }}
+          SIZE_BYTES: ${{ steps.pkg.outputs.size_bytes }}
+          ARTIFACT_RELEASE_TOKEN: ${{ secrets.ARTIFACT_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$TARGET_REPO" != "${{ github.repository }}" ]; then
+            if [ -z "${ARTIFACT_RELEASE_TOKEN:-}" ]; then
+              echo "::warning::ARTIFACT_RELEASE_TOKEN is not configured; skipping automated cross-repo publish to ${TARGET_REPO}."
+              echo "Publish the uploaded workflow artifacts manually with:"
+              echo "  gh release create \"${RELEASE_TAG}\" dist/${ARCHIVE} dist/${ARCHIVE}.sha256 dist/store-release-metadata.json -R \"${TARGET_REPO}\" --target main --latest=false --title \"Extension: ${EXT_NAME} v${EXT_VERSION}\""
+              exit 0
+            fi
+            export GH_TOKEN="$ARTIFACT_RELEASE_TOKEN"
+            EXTRA_ARGS=(--target main --latest=false)
+          else
+            export GH_TOKEN="$GITHUB_TOKEN"
+            EXTRA_ARGS=()
+          fi
 
-            - **Artifact**: `${{ steps.pkg.outputs.archive }}`
-            - **Size**: `${{ steps.pkg.outputs.size_bytes }}` bytes
-            - **SHA-256**: `${{ steps.pkg.outputs.sha256 }}`
+          TITLE="Extension: ${EXT_NAME} v${EXT_VERSION}"
+          BODY=$(cat <<EOF
+          Public Store release artifact for ${EXT_NAME} v${EXT_VERSION}.
+
+          - **Artifact**: \`${ARCHIVE}\`
+          - **Size**: \`${SIZE_BYTES}\` bytes
+          - **SHA-256**: \`${SHA256}\`
+          EOF
+          )
+
+          if gh release view "$RELEASE_TAG" -R "$TARGET_REPO" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              "dist/${ARCHIVE}" \
+              "dist/${ARCHIVE}.sha256" \
+              "dist/store-release-metadata.json" \
+              --clobber \
+              -R "$TARGET_REPO"
+            gh release edit "$RELEASE_TAG" \
+              --title "$TITLE" \
+              --notes "$BODY" \
+              -R "$TARGET_REPO"
+          else
+            gh release create "$RELEASE_TAG" \
+              "dist/${ARCHIVE}" \
+              "dist/${ARCHIVE}.sha256" \
+              "dist/store-release-metadata.json" \
+              -R "$TARGET_REPO" \
+              "${EXTRA_ARGS[@]}" \
+              --title "$TITLE" \
+              --notes "$BODY"
+          fi

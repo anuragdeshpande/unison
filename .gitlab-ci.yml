@@ -55,6 +55,13 @@ package-macos:
       SIZE_BYTES="$(stat -f%z "dist/${ARCHIVE}")"
       echo "${SHA256}  ${ARCHIVE}" > "dist/${ARCHIVE}.sha256"
 
+      ARTIFACT_URL="${CI_PROJECT_URL}/-/releases/v${EXT_VERSION}/downloads/${ARCHIVE}"
+      TARGET_REPO="${ARTIFACT_RELEASE_REPO:-anuragdeshpande/homebrew-tap}"
+      if [ -n "$TARGET_REPO" ]; then
+        RELEASE_TAG="ext-${EXT_SLUG}-v${EXT_VERSION}"
+        ARTIFACT_URL="https://github.com/${TARGET_REPO}/releases/download/${RELEASE_TAG}/${ARCHIVE}"
+      fi
+
       python3 - <<PY
       import json
       manifest = json.load(open("extension-manifest.json"))
@@ -63,9 +70,16 @@ package-macos:
           "name": "${EXT_NAME}",
           "version": "${EXT_VERSION}",
           "artifactFilename": "${ARCHIVE}",
-          "artifactURL": "${CI_PROJECT_URL}/-/releases/v${EXT_VERSION}/downloads/${ARCHIVE}",
+          "artifactURL": "${ARTIFACT_URL}",
           "sizeBytes": int("${SIZE_BYTES}"),
           "artifactSHA256": "${SHA256}",
+          "platformArtifacts": {
+              "macos-universal": {
+                  "url": "${ARTIFACT_URL}",
+                  "sizeBytes": int("${SIZE_BYTES}"),
+                  "sha256": "${SHA256}",
+              }
+          },
           "manifest": manifest,
       }
       with open("dist/store-release-metadata.json", "w", encoding="utf-8") as out:
