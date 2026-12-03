@@ -39,8 +39,14 @@ object CallReader {
         val number = CallNumbers.fromUri(person?.uri)
         val actions = CallActionKind.entries.filter { intent(n, it) != null }.toSet()
         val avatar = context?.let { extractAvatar(it, sbn, n, person, name, number) }
-        return CallNotification(sbn.key, type, name, number, actions, avatar)
+        val appName = context?.let { resolveAppName(it, sbn.packageName) }
+        return CallNotification(sbn.key, type, name, number, actions, avatar, appName)
     }
+
+    private fun resolveAppName(context: Context, packageName: String): String? = runCatching {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString().takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     private fun extractAvatar(
         context: Context,

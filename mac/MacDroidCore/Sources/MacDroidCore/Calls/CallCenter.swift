@@ -8,13 +8,15 @@ public struct CallInfo: Equatable, Sendable {
     public var phase: CallPhase
     public var since: Date?
     public var avatarHash: String?
-    public init(callId: String, name: String?, number: String?, phase: CallPhase, since: Date?, avatarHash: String? = nil) {
+    public var appName: String?
+    public init(callId: String, name: String?, number: String?, phase: CallPhase, since: Date?, avatarHash: String? = nil, appName: String? = nil) {
         self.callId = callId
         self.name = name
         self.number = number
         self.phase = phase
         self.since = since
         self.avatarHash = avatarHash
+        self.appName = appName
     }
 }
 
@@ -127,13 +129,15 @@ public actor CallCenter {
                     let previous = index.map { s.calls[$0] }
                     let since = body.state == .active ? (previous?.since ?? now()) : nil
                     let resolvedAvatar = body.avatarHash ?? previous?.avatarHash
+                    let resolvedAppName = body.appName ?? previous?.appName
                     let info = CallInfo(
                         callId: body.callId,
                         name: body.name,
                         number: body.number,
                         phase: body.state,
                         since: since,
-                        avatarHash: resolvedAvatar
+                        avatarHash: resolvedAvatar,
+                        appName: resolvedAppName
                     )
                     if let index { s.calls[index] = info } else { s.calls.append(info) }
                 }

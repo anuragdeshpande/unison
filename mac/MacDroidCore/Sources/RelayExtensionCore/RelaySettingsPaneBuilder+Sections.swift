@@ -264,6 +264,14 @@ extension RelaySettingsPaneBuilder {
                     "action_id": "relay.notifications.reply_send_key",
                 ],
                 [
+                    "type": "toggle",
+                    "id": "relay_notif_show_app_source",
+                    "label": "Show App Source (\"via App\")",
+                    "subtitle": "Append \"via <App>\" to mirrored calls and notifications (e.g. Smily via WhatsApp)",
+                    "is_on": policy.showAppSourceInViaText,
+                    "action_id": "relay.notifications.show_app_source",
+                ],
+                [
                     "type": "navigation_link",
                     "id": "relay_nav_muted_apps",
                     "title": "Muted Apps",

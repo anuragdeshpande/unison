@@ -234,6 +234,8 @@ extension RelayExtensionController {
                    let sendKey = NotificationReplySendKey(rawValue: raw) {
                     policy.notificationReplySendKey = sendKey
                 }
+            case "relay.notifications.show_app_source":
+                if let b = boolValue(value) { policy.showAppSourceInViaText = b }
             case "relay.clipboard.send":
                 if let b = boolValue(value) { policy.clipboardSendEnabled = b }
             case "relay.clipboard.receive":

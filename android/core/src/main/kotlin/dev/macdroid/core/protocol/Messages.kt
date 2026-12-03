@@ -288,6 +288,7 @@ data class NotificationErrorBody(val key: String, val reason: NotificationErrorR
     val name: String? = null,
     val number: String? = null,
     val avatarHash: String? = null,
+    val appName: String? = null,
 )
 @Serializable data class CallAvatarBody(val hash: String, val png: String)
 @Serializable enum class CallActionKind { @SerialName("answer") Answer, @SerialName("decline") Decline, @SerialName("hangUp") HangUp }

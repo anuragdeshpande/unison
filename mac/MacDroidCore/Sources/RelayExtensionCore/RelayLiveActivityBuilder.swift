@@ -72,6 +72,7 @@ public enum RelayLiveActivityBuilder {
         tokens: RelayNotificationActionTokens,
         previewMode: NotificationPreviewMode = .partial,
         replySendKey: NotificationReplySendKey = .returnKey,
+        showAppSourceInViaText: Bool = true,
         appIconPath: String? = nil,
         senderAvatarPath: String? = nil
     ) -> [String: Any] {
@@ -92,7 +93,7 @@ public enum RelayLiveActivityBuilder {
                 "corner_radius": 18.0,
             ])
         }
-        if multiDevice {
+        if !deviceName.isEmpty {
             detailChildren.append([
                 "type": "text",
                 "id": "\(activityId)_device",
@@ -102,10 +103,18 @@ public enum RelayLiveActivityBuilder {
             ])
         }
         if !posted.title.isEmpty {
+            let headlineTitle: String
+            if showAppSourceInViaText,
+               !posted.appName.isEmpty,
+               !posted.title.localizedCaseInsensitiveContains("via \(posted.appName)") {
+                headlineTitle = "\(posted.title) via \(posted.appName)"
+            } else {
+                headlineTitle = posted.title
+            }
             detailChildren.append([
                 "type": "text",
                 "id": "\(activityId)_title",
-                "content": posted.title,
+                "content": headlineTitle,
                 "style": "headline",
                 "bold": true,
             ])
@@ -200,10 +209,20 @@ public enum RelayLiveActivityBuilder {
         answerActionId: String,
         declineActionId: String,
         hangUpActionId: String,
+        showAppSourceInViaText: Bool = true,
         avatarFilePath: String? = nil
     ) -> [String: Any] {
         let activityId = callActivityId(deviceId: deviceId, callId: call.callId)
         let caller = [call.name, call.number].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? "Unknown Caller"
+        let callerHeadline: String
+        if showAppSourceInViaText,
+           let appName = call.appName,
+           !appName.isEmpty,
+           !caller.localizedCaseInsensitiveContains("via \(appName)") {
+            callerHeadline = "\(caller) via \(appName)"
+        } else {
+            callerHeadline = caller
+        }
         let leadingLabel = multiDevice ? "\(caller) · \(deviceName)" : caller
         let isRinging = call.phase == .ringing
         let leadIcon = isRinging ? "phone.arrow.down.left.fill" : "phone.fill"
@@ -224,7 +243,7 @@ public enum RelayLiveActivityBuilder {
         detailChildren.append([
             "type": "text",
             "id": "\(activityId)_caller",
-            "content": caller,
+            "content": callerHeadline,
             "style": "headline",
             "bold": true,
         ])
@@ -232,7 +251,7 @@ public enum RelayLiveActivityBuilder {
         if let num = call.number, !num.isEmpty, num != caller {
             subtitleParts.append(num)
         }
-        if multiDevice {
+        if !deviceName.isEmpty {
             subtitleParts.append(deviceName)
         }
         detailChildren.append([

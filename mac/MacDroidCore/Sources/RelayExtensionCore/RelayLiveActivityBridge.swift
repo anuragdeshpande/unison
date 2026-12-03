@@ -73,6 +73,7 @@ extension RelayExtensionController {
                 ),
                 previewMode: policy.notificationPreviewMode,
                 replySendKey: policy.notificationReplySendKey,
+                showAppSourceInViaText: policy.showAppSourceInViaText,
                 appIconPath: appIconPath,
                 senderAvatarPath: senderAvatarPath
             )
@@ -217,6 +218,7 @@ extension RelayExtensionController {
                 answerActionId: answerToken,
                 declineActionId: declineToken,
                 hangUpActionId: hangUpToken,
+                showAppSourceInViaText: policy.showAppSourceInViaText,
                 avatarFilePath: avatarPath
             )
             try? writer.sendEvent(method: "set_live_activity", payload: payload)
@@ -333,6 +335,8 @@ extension RelayExtensionController {
                 posted: posted,
                 tokens: tokens,
                 previewMode: previewMode,
+                replySendKey: policy.notificationReplySendKey,
+                showAppSourceInViaText: policy.showAppSourceInViaText,
                 appIconPath: simIconPath
             )
             try? writer.sendEvent(method: "set_live_activity", payload: activity)
@@ -355,6 +359,7 @@ extension RelayExtensionController {
                 answerActionId: registerLiveAction(.callAction(deviceId: deviceId, callId: callId, action: .answer), prefix: "relay.call.answer"),
                 declineActionId: registerLiveAction(.callAction(deviceId: deviceId, callId: callId, action: .decline), prefix: "relay.call.decline"),
                 hangUpActionId: registerLiveAction(.callAction(deviceId: deviceId, callId: callId, action: .hangUp), prefix: "relay.call.hangup"),
+                showAppSourceInViaText: settingsStore.current.defaultPolicy.showAppSourceInViaText,
                 avatarFilePath: avatarPath
             )
             try? writer.sendEvent(method: "set_live_activity", payload: activity)

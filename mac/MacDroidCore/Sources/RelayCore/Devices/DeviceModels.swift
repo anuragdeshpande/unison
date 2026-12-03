@@ -118,6 +118,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
     public var notificationsEnabled: Bool
     public var notificationPreviewMode: NotificationPreviewMode
     public var notificationReplySendKey: NotificationReplySendKey
+    public var showAppSourceInViaText: Bool
     public var clipboardSendEnabled: Bool
     public var clipboardReceiveEnabled: Bool
     public var clipboardHistoryCapacity: Int
@@ -136,6 +137,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         notificationsEnabled: Bool = true,
         notificationPreviewMode: NotificationPreviewMode = .partial,
         notificationReplySendKey: NotificationReplySendKey = .returnKey,
+        showAppSourceInViaText: Bool = true,
         clipboardSendEnabled: Bool = true,
         clipboardReceiveEnabled: Bool = true,
         clipboardHistoryCapacity: Int = ClipboardHistory.defaultCapacity,
@@ -153,6 +155,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         self.notificationsEnabled = notificationsEnabled
         self.notificationPreviewMode = notificationPreviewMode
         self.notificationReplySendKey = notificationReplySendKey
+        self.showAppSourceInViaText = showAppSourceInViaText
         self.clipboardSendEnabled = clipboardSendEnabled
         self.clipboardReceiveEnabled = clipboardReceiveEnabled
         self.clipboardHistoryCapacity = clipboardHistoryCapacity
@@ -173,6 +176,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true
         notificationPreviewMode = try c.decodeIfPresent(NotificationPreviewMode.self, forKey: .notificationPreviewMode) ?? .partial
         notificationReplySendKey = try c.decodeIfPresent(NotificationReplySendKey.self, forKey: .notificationReplySendKey) ?? .returnKey
+        showAppSourceInViaText = try c.decodeIfPresent(Bool.self, forKey: .showAppSourceInViaText) ?? true
         clipboardSendEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardSendEnabled) ?? true
         clipboardReceiveEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardReceiveEnabled) ?? true
         clipboardHistoryCapacity = try c.decodeIfPresent(Int.self, forKey: .clipboardHistoryCapacity) ?? ClipboardHistory.defaultCapacity

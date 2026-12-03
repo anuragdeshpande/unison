@@ -707,12 +707,14 @@ public struct CallState: Codable, Equatable, Sendable {
     public var name: String?
     public var number: String?
     public var avatarHash: String?
-    public init(callId: String, state: CallPhase, name: String? = nil, number: String? = nil, avatarHash: String? = nil) {
+    public var appName: String?
+    public init(callId: String, state: CallPhase, name: String? = nil, number: String? = nil, avatarHash: String? = nil, appName: String? = nil) {
         self.callId = callId
         self.state = state
         self.name = name
         self.number = number
         self.avatarHash = avatarHash
+        self.appName = appName
     }
 }
 

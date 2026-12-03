@@ -22,6 +22,7 @@ data class CallNotification(
     val number: String?,
     val actions: Set<CallActionKind>,
     val avatar: CallAvatarData? = null,
+    val appName: String? = null,
 )
 
 /** What the app must do for a Mac request. */
@@ -106,7 +107,7 @@ class CallTracker(private val send: (Message) -> Boolean) {
                 avatarsSent.add(avatar.hash)
             }
         }
-        val body = CallStateBody(call.key, phase, call.name, call.number, avatar?.hash)
+        val body = CallStateBody(call.key, phase, call.name, call.number, avatar?.hash, call.appName)
         if (lastSent[call.key] == body) return
         if (send(Message.CallState(body))) lastSent[call.key] = body
     }

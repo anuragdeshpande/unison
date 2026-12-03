@@ -464,10 +464,39 @@ final class RelayLiveActivityTests: XCTestCase {
         XCTAssertEqual(headline["content"] as? String, "+15550199")
         XCTAssertEqual(headline["style"] as? String, "headline")
         let meta = try XCTUnwrap(children.first(where: { ($0["id"] as? String)?.hasSuffix("_meta") == true }))
-        XCTAssertEqual(meta["content"] as? String, "Incoming Call")
+        XCTAssertEqual(meta["content"] as? String, "Incoming Call · Pixel 11 Pro XL")
         let btnGroup = try XCTUnwrap(children.first(where: { ($0["type"] as? String) == "button_group" }))
         let buttons = try XCTUnwrap(btnGroup["buttons"] as? [[String: Any]])
         XCTAssertEqual(buttons.compactMap { $0["title"] as? String }, ["Answer", "Decline"])
+
+        let whatsappCall = CallInfo(callId: "c-wa", name: "Smily", number: nil, phase: .ringing, since: nil, appName: "WhatsApp")
+        let waViaTrue = RelayLiveActivityBuilder.callActivity(
+            deviceId: "dev-1",
+            deviceName: "Pixel 11 Pro XL",
+            multiDevice: false,
+            call: whatsappCall,
+            answerActionId: "ans-wa",
+            declineActionId: "dec-wa",
+            hangUpActionId: "hup-wa",
+            showAppSourceInViaText: true
+        )
+        let waTrueChildren = try XCTUnwrap((waViaTrue["expanded"] as? [String: Any])?["children"] as? [[String: Any]])
+        let waTrueHeadline = try XCTUnwrap(waTrueChildren.first(where: { ($0["id"] as? String)?.hasSuffix("_caller") == true }))
+        XCTAssertEqual(waTrueHeadline["content"] as? String, "Smily via WhatsApp")
+
+        let waViaFalse = RelayLiveActivityBuilder.callActivity(
+            deviceId: "dev-1",
+            deviceName: "Pixel 11 Pro XL",
+            multiDevice: false,
+            call: whatsappCall,
+            answerActionId: "ans-wa2",
+            declineActionId: "dec-wa2",
+            hangUpActionId: "hup-wa2",
+            showAppSourceInViaText: false
+        )
+        let waFalseChildren = try XCTUnwrap((waViaFalse["expanded"] as? [String: Any])?["children"] as? [[String: Any]])
+        let waFalseHeadline = try XCTUnwrap(waFalseChildren.first(where: { ($0["id"] as? String)?.hasSuffix("_caller") == true }))
+        XCTAssertEqual(waFalseHeadline["content"] as? String, "Smily")
 
         let activeCall = CallInfo(callId: "c-act", name: "Alex", number: "+15550199", phase: .active, since: nil)
         let activePayload = RelayLiveActivityBuilder.callActivity(
