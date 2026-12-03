@@ -252,6 +252,18 @@ extension RelaySettingsPaneBuilder {
                     "action_id": "relay.notifications.preview_mode",
                 ],
                 [
+                    "type": "segmented_control",
+                    "id": "relay_notif_reply_send_key",
+                    "label": "Send Inline Reply",
+                    "subtitle": "Choose whether Return or Shift + Return sends an inline notification reply",
+                    "selected_id": policy.notificationReplySendKey.rawValue,
+                    "options": [
+                        ["id": NotificationReplySendKey.returnKey.rawValue, "label": "Return"],
+                        ["id": NotificationReplySendKey.shiftReturn.rawValue, "label": "Shift + Return"],
+                    ],
+                    "action_id": "relay.notifications.reply_send_key",
+                ],
+                [
                     "type": "navigation_link",
                     "id": "relay_nav_muted_apps",
                     "title": "Muted Apps",

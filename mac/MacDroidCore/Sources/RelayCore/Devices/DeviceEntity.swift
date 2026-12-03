@@ -82,6 +82,7 @@ public actor DeviceEntity {
         let clipboardDir = deviceDir.appending(path: "Clipboard", directoryHint: .isDirectory)
         let photoCacheDir = deviceDir.appending(path: "PhotoCache", directoryHint: .isDirectory)
         let notifIconsDir = deviceDir.appending(path: "NotificationIcons", directoryHint: .isDirectory)
+        let callAvatarsDir = deviceDir.appending(path: "CallAvatars", directoryHint: .isDirectory)
         let artIconsDir = deviceDir.appending(path: "MediaArt", directoryHint: .isDirectory)
         let photoThumbsDir = deviceDir.appending(path: "PhotoThumbs", directoryHint: .isDirectory)
 
@@ -108,6 +109,7 @@ public actor DeviceEntity {
         )
 
         self.calls = CallCenter(
+            avatars: IconCache(directory: callAvatarsDir),
             send: sendClosure,
             showIncoming: record.policy.incomingCallsEnabled
         )

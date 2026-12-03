@@ -1,9 +1,11 @@
 package dev.macdroid.app.platform.calls
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.telecom.TelecomManager
@@ -43,7 +45,7 @@ class CallBridge(private val context: Context, private val connection: Connectio
         listener = service
         scope.launch(worker) {
             val active = runCatching { service.activeNotifications }.getOrNull() ?: return@launch
-            active.forEach { sbn -> CallReader.read(sbn)?.let(tracker::posted) }
+            active.forEach { sbn -> CallReader.read(sbn, context)?.let(tracker::posted) }
             tracker.sync(active.map { it.key }.toSet())
         }
     }
@@ -52,8 +54,10 @@ class CallBridge(private val context: Context, private val connection: Connectio
 
     /** True when [sbn] is a call notification: it goes to the Mac as a call, not as a mirrored notification. */
     fun posted(sbn: StatusBarNotification): Boolean {
-        val call = CallReader.read(sbn) ?: return false
-        scope.launch(worker) { tracker.posted(call) }
+        if (CallReader.read(sbn) == null) return false
+        scope.launch(worker) {
+            CallReader.read(sbn, context)?.let(tracker::posted)
+        }
         return true
     }
 
@@ -77,11 +81,22 @@ class CallBridge(private val context: Context, private val connection: Connectio
                 val sbn = runCatching { listener?.activeNotifications }.getOrNull()?.firstOrNull { it.key == command.key }
                     ?: return tracker.failed(command.key, CallErrorReason.CallGone)
                 val intent = CallReader.intent(sbn.notification, command.action)
-                    ?: return tracker.failed(command.key, CallErrorReason.NotSupported)
-                try {
-                    intent.send()
-                } catch (e: PendingIntent.CanceledException) {
-                    tracker.failed(command.key, CallErrorReason.CallGone)
+                if (intent != null) {
+                    try {
+                        sendPendingIntent(intent)
+                        return
+                    } catch (e: PendingIntent.CanceledException) {
+                        if (tryTelecomFallback(command.action)) return
+                        tracker.failed(command.key, CallErrorReason.CallGone)
+                        return
+                    } catch (e: SecurityException) {
+                        if (tryTelecomFallback(command.action)) return
+                        tracker.failed(command.key, CallErrorReason.NotSupported)
+                        return
+                    }
+                }
+                if (!tryTelecomFallback(command.action)) {
+                    tracker.failed(command.key, CallErrorReason.NotSupported)
                 }
             }
             is CallCommand.Dial -> {
@@ -92,6 +107,37 @@ class CallBridge(private val context: Context, private val connection: Connectio
                     tracker.report(CallErrorReason.NoPermission, null)
                 }
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sendPendingIntent(pendingIntent: PendingIntent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+            pendingIntent.send(context, 0, null, null, null, null, options.toBundle())
+        } else {
+            pendingIntent.send()
+        }
+    }
+
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun tryTelecomFallback(action: dev.macdroid.core.protocol.CallActionKind): Boolean {
+        if (!Permissions.granted(context, Manifest.permission.ANSWER_PHONE_CALLS)) return false
+        val telecom = context.getSystemService(TelecomManager::class.java) ?: return false
+        return try {
+            when (action) {
+                dev.macdroid.core.protocol.CallActionKind.Answer -> {
+                    telecom.acceptRingingCall()
+                    true
+                }
+                dev.macdroid.core.protocol.CallActionKind.Decline,
+                dev.macdroid.core.protocol.CallActionKind.HangUp -> telecom.endCall()
+            }
+        } catch (_: SecurityException) {
+            false
         }
     }
 }

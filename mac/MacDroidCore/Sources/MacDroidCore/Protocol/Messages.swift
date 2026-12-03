@@ -312,14 +312,15 @@ public struct NotificationPosted: Codable, Equatable, Sendable {
     /// 16 lowercase hex characters, or empty when the phone had no icon.
     public var iconHash: String
     public var isUpdate: Bool
+    public var senderIconHash: String?
 
     enum CodingKeys: String, CodingKey {
-        case key, packageName = "package", appName, title, text, postedAt, actions, canReply, iconHash, isUpdate
+        case key, packageName = "package", appName, title, text, postedAt, actions, canReply, iconHash, isUpdate, senderIconHash
     }
 
     public init(
         key: String, packageName: String, appName: String, title: String, text: String, postedAt: Int64,
-        actions: [NotificationButton], canReply: Bool, iconHash: String, isUpdate: Bool
+        actions: [NotificationButton], canReply: Bool, iconHash: String, isUpdate: Bool, senderIconHash: String? = nil
     ) {
         self.key = key
         self.packageName = packageName
@@ -331,6 +332,7 @@ public struct NotificationPosted: Codable, Equatable, Sendable {
         self.canReply = canReply
         self.iconHash = iconHash
         self.isUpdate = isUpdate
+        self.senderIconHash = senderIconHash
     }
 }
 
@@ -704,11 +706,22 @@ public struct CallState: Codable, Equatable, Sendable {
     public var state: CallPhase
     public var name: String?
     public var number: String?
-    public init(callId: String, state: CallPhase, name: String? = nil, number: String? = nil) {
+    public var avatarHash: String?
+    public init(callId: String, state: CallPhase, name: String? = nil, number: String? = nil, avatarHash: String? = nil) {
         self.callId = callId
         self.state = state
         self.name = name
         self.number = number
+        self.avatarHash = avatarHash
+    }
+}
+
+public struct CallAvatar: Codable, Equatable, Sendable {
+    public var hash: String
+    public var png: String
+    public init(hash: String, png: String) {
+        self.hash = hash
+        self.png = png
     }
 }
 
@@ -1058,6 +1071,7 @@ public enum Message: Equatable, Sendable {
     case inputText(InputText)
     case inputNotice(InputNotice)
     case callState(CallState)
+    case callAvatar(CallAvatar)
     case callAction(CallAction)
     case callDial(CallDial)
     case callError(CallError)

@@ -43,8 +43,8 @@ extension RelayExtensionController {
             let replyToken = posted.canReply
                 ? registerLiveAction(.replyNotification(deviceId: event.deviceId, key: posted.key, activityId: activityId), prefix: "relay.notif.reply")
                 : nil
-            let buttonTokens = posted.actions.prefix(3).enumerated().map { idx, _ in
-                registerLiveAction(.triggerNotificationAction(deviceId: event.deviceId, key: posted.key, actionIndex: idx, activityId: activityId), prefix: "relay.notif.action")
+            let buttonTokens = posted.actions.prefix(3).map { action in
+                registerLiveAction(.triggerNotificationAction(deviceId: event.deviceId, key: posted.key, actionIndex: action.index, activityId: activityId), prefix: "relay.notif.action")
             }
             let muteToken = registerLiveAction(.muteNotificationApp(deviceId: event.deviceId, packageName: posted.packageName, activityId: activityId), prefix: "relay.notif.mute")
             let dismissToken = registerLiveAction(.dismissNotification(deviceId: event.deviceId, key: posted.key, activityId: activityId), prefix: "relay.notif.dismiss")
@@ -53,6 +53,13 @@ extension RelayExtensionController {
                 packageName: posted.packageName,
                 iconHash: posted.iconHash
             )?.filePath
+            let senderAvatarPath: String?
+            if let senderHash = posted.senderIconHash,
+               let url = await entity?.notifications.iconURL(forHash: senderHash) {
+                senderAvatarPath = url.path(percentEncoded: false)
+            } else {
+                senderAvatarPath = nil
+            }
             let payload = RelayLiveActivityBuilder.notificationActivity(
                 deviceId: event.deviceId,
                 deviceName: event.deviceName,
@@ -65,7 +72,9 @@ extension RelayExtensionController {
                     dismissActionId: dismissToken
                 ),
                 previewMode: policy.notificationPreviewMode,
-                appIconPath: appIconPath
+                replySendKey: policy.notificationReplySendKey,
+                appIconPath: appIconPath,
+                senderAvatarPath: senderAvatarPath
             )
             try? writer.sendEvent(method: "set_live_activity", payload: payload)
 
@@ -189,10 +198,17 @@ extension RelayExtensionController {
         }
         activeCallActivityIdsByDevice[deviceId] = currentIds
 
+        let entity = await engine.registry.entity(id: deviceId)
         for call in state.calls {
             let answerToken = registerLiveAction(.callAction(deviceId: deviceId, callId: call.callId, action: .answer), prefix: "relay.call.answer")
             let declineToken = registerLiveAction(.callAction(deviceId: deviceId, callId: call.callId, action: .decline), prefix: "relay.call.decline")
             let hangUpToken = registerLiveAction(.callAction(deviceId: deviceId, callId: call.callId, action: .hangUp), prefix: "relay.call.hangup")
+            let avatarPath: String?
+            if let hash = call.avatarHash, let url = await entity?.calls.avatarURL(forHash: hash) {
+                avatarPath = url.path(percentEncoded: false)
+            } else {
+                avatarPath = nil
+            }
             let payload = RelayLiveActivityBuilder.callActivity(
                 deviceId: deviceId,
                 deviceName: deviceName,
@@ -200,7 +216,8 @@ extension RelayExtensionController {
                 call: call,
                 answerActionId: answerToken,
                 declineActionId: declineToken,
-                hangUpActionId: hangUpToken
+                hangUpActionId: hangUpToken,
+                avatarFilePath: avatarPath
             )
             try? writer.sendEvent(method: "set_live_activity", payload: payload)
         }
@@ -290,8 +307,8 @@ extension RelayExtensionController {
                 isUpdate: false
             )
             let activityId = RelayLiveActivityBuilder.notificationActivityId(deviceId: deviceId, key: posted.key)
-            let buttonTokens = buttons.indices.map { idx in
-                registerLiveAction(.triggerNotificationAction(deviceId: deviceId, key: posted.key, actionIndex: idx, activityId: activityId), prefix: "relay.notif.action")
+            let buttonTokens = buttons.map { button in
+                registerLiveAction(.triggerNotificationAction(deviceId: deviceId, key: posted.key, actionIndex: button.index, activityId: activityId), prefix: "relay.notif.action")
             }
             let tokens = RelayNotificationActionTokens(
                 replyActionId: canReply ? registerLiveAction(.replyNotification(deviceId: deviceId, key: posted.key, activityId: activityId), prefix: "relay.notif.reply") : nil,
@@ -322,7 +339,14 @@ extension RelayExtensionController {
 
         case "call":
             let callId = payload["call_id"] as? String ?? "c1"
-            let call = CallInfo(callId: callId, name: payload["caller"] as? String ?? "Alex", number: "+15550199", phase: .ringing, since: nil)
+            let call = CallInfo(
+                callId: callId,
+                name: payload["caller"] as? String ?? "Alex",
+                number: payload["number"] as? String ?? "+15550199",
+                phase: (payload["phase"] as? String) == "active" ? .active : .ringing,
+                since: nil
+            )
+            let avatarPath = (payload["avatar_path"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             let activity = RelayLiveActivityBuilder.callActivity(
                 deviceId: deviceId,
                 deviceName: deviceName,
@@ -330,7 +354,8 @@ extension RelayExtensionController {
                 call: call,
                 answerActionId: registerLiveAction(.callAction(deviceId: deviceId, callId: callId, action: .answer), prefix: "relay.call.answer"),
                 declineActionId: registerLiveAction(.callAction(deviceId: deviceId, callId: callId, action: .decline), prefix: "relay.call.decline"),
-                hangUpActionId: registerLiveAction(.callAction(deviceId: deviceId, callId: callId, action: .hangUp), prefix: "relay.call.hangup")
+                hangUpActionId: registerLiveAction(.callAction(deviceId: deviceId, callId: callId, action: .hangUp), prefix: "relay.call.hangup"),
+                avatarFilePath: avatarPath
             )
             try? writer.sendEvent(method: "set_live_activity", payload: activity)
 

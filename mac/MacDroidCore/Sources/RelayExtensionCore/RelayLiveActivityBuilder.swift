@@ -71,7 +71,9 @@ public enum RelayLiveActivityBuilder {
         posted: NotificationPosted,
         tokens: RelayNotificationActionTokens,
         previewMode: NotificationPreviewMode = .partial,
-        appIconPath: String? = nil
+        replySendKey: NotificationReplySendKey = .returnKey,
+        appIconPath: String? = nil,
+        senderAvatarPath: String? = nil
     ) -> [String: Any] {
         let activityId = notificationActivityId(deviceId: deviceId, key: posted.key)
         let compactApp = multiDevice ? "\(posted.appName) · \(deviceName)" : posted.appName
@@ -80,6 +82,16 @@ public enum RelayLiveActivityBuilder {
         var detailChildren: [[String: Any]] = [
             ["type": "divider", "id": "\(activityId)_div", "style": "centered_partial"],
         ]
+        if let senderAvatarPath, !senderAvatarPath.isEmpty {
+            detailChildren.append([
+                "type": "image",
+                "id": "\(activityId)_sender_avatar",
+                "source": ["kind": "file", "url": senderAvatarPath, "name": "person.crop.circle.fill"],
+                "width": 36.0,
+                "height": 36.0,
+                "corner_radius": 18.0,
+            ])
+        }
         if multiDevice {
             detailChildren.append([
                 "type": "text",
@@ -113,6 +125,7 @@ public enum RelayLiveActivityBuilder {
                 "id": replyId,
                 "submit_action_id": replyId,
                 "submit_button_title": "Reply",
+                "submit_shortcut": replySendKey.rawValue,
                 "fields": [[
                     "type": "textField",
                     "id": "reply_text",
@@ -186,7 +199,8 @@ public enum RelayLiveActivityBuilder {
         call: CallInfo,
         answerActionId: String,
         declineActionId: String,
-        hangUpActionId: String
+        hangUpActionId: String,
+        avatarFilePath: String? = nil
     ) -> [String: Any] {
         let activityId = callActivityId(deviceId: deviceId, callId: call.callId)
         let caller = [call.name, call.number].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? "Unknown Caller"
@@ -196,14 +210,24 @@ public enum RelayLiveActivityBuilder {
 
         var detailChildren: [[String: Any]] = [
             ["type": "divider", "id": "\(activityId)_div", "style": "centered_partial"],
-            [
-                "type": "text",
-                "id": "\(activityId)_caller",
-                "content": caller,
-                "style": "headline",
-                "bold": true,
-            ],
         ]
+        if let avatarFilePath, !avatarFilePath.isEmpty {
+            detailChildren.append([
+                "type": "image",
+                "id": "\(activityId)_avatar",
+                "source": ["kind": "file", "url": avatarFilePath, "name": "person.crop.circle.fill"],
+                "width": 56.0,
+                "height": 56.0,
+                "corner_radius": 28.0,
+            ])
+        }
+        detailChildren.append([
+            "type": "text",
+            "id": "\(activityId)_caller",
+            "content": caller,
+            "style": "headline",
+            "bold": true,
+        ])
         var subtitleParts: [String] = [isRinging ? "Incoming Call" : "Active Call"]
         if let num = call.number, !num.isEmpty, num != caller {
             subtitleParts.append(num)
@@ -273,7 +297,12 @@ public enum RelayLiveActivityBuilder {
             "presentation_mode": "partial",
             "is_persistent": true,
             "duration_seconds": 86_400.0,
-            "leading": compactPair(id: "\(activityId)_lead", icon: leadIcon, text: truncated(leadingLabel, limit: 28)),
+            "leading": compactPair(
+                id: "\(activityId)_lead",
+                icon: leadIcon,
+                iconFilePath: avatarFilePath,
+                text: truncated(leadingLabel, limit: 28)
+            ),
             "trailing": trailingNode,
             "expanded": verticalStack(id: "\(activityId)_exp", children: detailChildren),
         ]

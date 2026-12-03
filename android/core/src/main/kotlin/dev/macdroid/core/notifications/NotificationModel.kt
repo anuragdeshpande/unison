@@ -19,6 +19,7 @@ data class PhoneNotification(
     val groupSummary: Boolean = false,
     /** The channel's importance is `IMPORTANCE_MIN` or lower. */
     val minImportance: Boolean = false,
+    val senderIcon: AppIcon? = null,
 )
 
 /** An app icon as sent to the Mac: [hash] is the first 16 lowercase hex chars of the PNG's SHA-256. */

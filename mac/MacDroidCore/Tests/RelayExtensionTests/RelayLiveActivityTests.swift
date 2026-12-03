@@ -491,4 +491,123 @@ final class RelayLiveActivityTests: XCTestCase {
         let ringChildren = try XCTUnwrap((ringPayload["expanded"] as? [String: Any])?["children"] as? [[String: Any]])
         XCTAssertTrue(ringChildren.contains(where: { ($0["style"] as? String) == "headline" && ($0["content"] as? String) == "Ringing Pixel 11 Pro XL" }))
     }
+
+    func testNotificationActionPreservesOriginalAndroidActionIndex() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "relay-live-action-idx-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let phone = DeviceRecord(id: "phone-idx", fingerprint: "fp-idx", name: "Pixel 9", model: "Pixel 9")
+        let store = InMemoryDeviceStore(devices: [phone], defaultDeviceId: "phone-idx")
+        let identity = try Identity.generate(commonName: "Relay Action Index Test")
+        let engine = RelayEngine(store: store, macName: "Mac", appVersion: "0.1.0", stateRoot: dir, hostFingerprint: identity.fingerprint)
+        let sim = SimulatedTransportAdapter(registry: engine.registry)
+        await engine.addAdapter(sim)
+        let capture = makeFrameCapture()
+        let controller = RelayExtensionController(
+            engine: engine,
+            stateRoot: dir,
+            writer: capture.writer,
+            networkEnabled: true,
+            startControlServer: false,
+            copyToPasteboard: { _ in }
+        )
+        try await controller.start()
+        _ = try capture.popAll()
+
+        let peer = try await sim.connect(fingerprint: "fp-idx", deviceName: "Pixel 9")
+        try await Task.sleep(for: .milliseconds(40))
+        _ = try capture.popAll()
+
+        // Android filters out reply action at index 0, so Delete arrives with original index 2.
+        try peer.sendToMac(.notificationPosted(NotificationPosted(
+            key: "mail-1",
+            packageName: "com.google.android.gm",
+            appName: "Gmail",
+            title: "Receipt",
+            text: "Your order shipped",
+            postedAt: 1_700_000_000_000,
+            actions: [NotificationButton(index: 2, title: "Delete")],
+            canReply: true,
+            iconHash: "",
+            isUpdate: false
+        )))
+        try await Task.sleep(for: .milliseconds(60))
+
+        let notifFrames = try capture.popAll().filter { ($0["method"] as? String) == "set_live_activity" }
+        let payload = try XCTUnwrap(notifFrames.last?["payload"] as? [String: Any])
+        let expanded = try XCTUnwrap(payload["expanded"] as? [String: Any])
+        let children = try XCTUnwrap(expanded["children"] as? [[String: Any]])
+        let btnGroup = try XCTUnwrap(children.first(where: { ($0["type"] as? String) == "button_group" }))
+        let buttons = try XCTUnwrap(btnGroup["buttons"] as? [[String: Any]])
+        let deleteBtn = try XCTUnwrap(buttons.first(where: { ($0["title"] as? String) == "Delete" }))
+        let deleteActionId = try XCTUnwrap(deleteBtn["action_id"] as? String)
+
+        let clickPayload = try JSONSerialization.data(withJSONObject: [
+            "name": "button_clicked",
+            "action_id": deleteActionId,
+        ])
+        try await controller.handleFrame(RelayIPCFrame(kind: "event", method: "button_clicked", payloadData: clickPayload))
+        try await Task.sleep(for: .milliseconds(50))
+
+        let sent = peer.sentFromMac()
+        XCTAssertTrue(sent.contains { msg in
+            if case .notificationAction(let req) = msg {
+                return req.key == "mail-1" && req.actionIndex == 2
+            }
+            return false
+        })
+
+        await controller.stop()
+    }
+
+    func testCallerAvatarCachedAndEmittedInCallLiveActivityPayload() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "relay-live-caller-avatar-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let phone = DeviceRecord(id: "phone-call", fingerprint: "fp-call", name: "Pixel 9", model: "Pixel 9")
+        let store = InMemoryDeviceStore(devices: [phone], defaultDeviceId: "phone-call")
+        let identity = try Identity.generate(commonName: "Relay Caller Avatar Test")
+        let engine = RelayEngine(store: store, macName: "Mac", appVersion: "0.1.0", stateRoot: dir, hostFingerprint: identity.fingerprint)
+        let sim = SimulatedTransportAdapter(registry: engine.registry)
+        await engine.addAdapter(sim)
+        let capture = makeFrameCapture()
+        let controller = RelayExtensionController(
+            engine: engine,
+            stateRoot: dir,
+            writer: capture.writer,
+            networkEnabled: true,
+            startControlServer: false,
+            copyToPasteboard: { _ in }
+        )
+        try await controller.start()
+        _ = try capture.popAll()
+
+        let peer = try await sim.connect(fingerprint: "fp-call", deviceName: "Pixel 9")
+        try await Task.sleep(for: .milliseconds(40))
+        _ = try capture.popAll()
+
+        let samplePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        let sampleHash = "0123456789abcdef"
+        try peer.sendToMac(.callAvatar(CallAvatar(hash: sampleHash, png: samplePNG)))
+        try peer.sendToMac(.callState(CallState(
+            callId: "call-42",
+            state: .ringing,
+            name: "Taylor",
+            number: "+15550199",
+            avatarHash: sampleHash
+        )))
+        try await Task.sleep(for: .milliseconds(60))
+
+        let callFrames = try capture.popAll().filter { ($0["method"] as? String) == "set_live_activity" }
+        let payload = try XCTUnwrap(callFrames.last?["payload"] as? [String: Any])
+        let expanded = try XCTUnwrap(payload["expanded"] as? [String: Any])
+        let children = try XCTUnwrap(expanded["children"] as? [[String: Any]])
+        let avatarNode = try XCTUnwrap(children.first(where: { ($0["id"] as? String)?.hasSuffix("_avatar") == true }))
+        let source = try XCTUnwrap(avatarNode["source"] as? [String: Any])
+        XCTAssertEqual(source["kind"] as? String, "file")
+        let avatarPath = try XCTUnwrap(source["url"] as? String)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: avatarPath))
+
+        await controller.stop()
+    }
 }

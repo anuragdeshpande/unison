@@ -78,14 +78,31 @@ enum RelayExtensionMain {
                 return "/usr/local/bin/relay"
             }()
 
+            let pasteboardBridge = await MainActor.run {
+                RelayPasteboardBridge(
+                    disabled: disableNetwork || env["RELAY_DISABLE_PASTEBOARD"] == "1"
+                )
+            }
             let store = JSONDeviceStore(directory: stateRoot)
             let engine = RelayEngine(
                 store: store,
                 macName: macName,
                 appVersion: "0.1.0",
                 stateRoot: stateRoot,
-                hostFingerprint: identity.fingerprint
+                hostFingerprint: identity.fingerprint,
+                applyClipboard: { content in
+                    await pasteboardBridge.apply(content)
+                }
             )
+            if !disableNetwork {
+                await MainActor.run {
+                    pasteboardBridge.startPolling { content, changeCount in
+                        Task {
+                            await engine.broadcastLocalClipboard(content, changeCount: changeCount)
+                        }
+                    }
+                }
+            }
 
             if !disableNetwork {
                 let adapter = UnisonLanMtlsAdapter(
@@ -123,6 +140,9 @@ enum RelayExtensionMain {
 
             while let frame = try RelayIPCFraming.readFrame(from: .standardInput) {
                 try await controller.handleFrame(frame)
+            }
+            await MainActor.run {
+                pasteboardBridge.stopPolling()
             }
             await controller.stop()
             return 0

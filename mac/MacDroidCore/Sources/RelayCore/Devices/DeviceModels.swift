@@ -105,12 +105,19 @@ public enum NotificationPreviewMode: String, Codable, Equatable, CaseIterable, S
     case full
 }
 
+/// Keyboard shortcut used to submit an inline notification reply.
+public enum NotificationReplySendKey: String, Codable, Equatable, CaseIterable, Sendable {
+    case returnKey = "return"
+    case shiftReturn = "shift_return"
+}
+
 /// Per-device feature and routing policy owned independently by each `DeviceEntity`.
 public struct DevicePolicy: Codable, Equatable, Sendable {
     public var receiveFolderPath: String?
     public var askEachTime: Bool
     public var notificationsEnabled: Bool
     public var notificationPreviewMode: NotificationPreviewMode
+    public var notificationReplySendKey: NotificationReplySendKey
     public var clipboardSendEnabled: Bool
     public var clipboardReceiveEnabled: Bool
     public var clipboardHistoryCapacity: Int
@@ -128,6 +135,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         askEachTime: Bool = false,
         notificationsEnabled: Bool = true,
         notificationPreviewMode: NotificationPreviewMode = .partial,
+        notificationReplySendKey: NotificationReplySendKey = .returnKey,
         clipboardSendEnabled: Bool = true,
         clipboardReceiveEnabled: Bool = true,
         clipboardHistoryCapacity: Int = ClipboardHistory.defaultCapacity,
@@ -144,6 +152,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         self.askEachTime = askEachTime
         self.notificationsEnabled = notificationsEnabled
         self.notificationPreviewMode = notificationPreviewMode
+        self.notificationReplySendKey = notificationReplySendKey
         self.clipboardSendEnabled = clipboardSendEnabled
         self.clipboardReceiveEnabled = clipboardReceiveEnabled
         self.clipboardHistoryCapacity = clipboardHistoryCapacity
@@ -163,6 +172,7 @@ public struct DevicePolicy: Codable, Equatable, Sendable {
         askEachTime = try c.decodeIfPresent(Bool.self, forKey: .askEachTime) ?? false
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true
         notificationPreviewMode = try c.decodeIfPresent(NotificationPreviewMode.self, forKey: .notificationPreviewMode) ?? .partial
+        notificationReplySendKey = try c.decodeIfPresent(NotificationReplySendKey.self, forKey: .notificationReplySendKey) ?? .returnKey
         clipboardSendEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardSendEnabled) ?? true
         clipboardReceiveEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardReceiveEnabled) ?? true
         clipboardHistoryCapacity = try c.decodeIfPresent(Int.self, forKey: .clipboardHistoryCapacity) ?? ClipboardHistory.defaultCapacity

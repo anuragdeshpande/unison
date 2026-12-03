@@ -229,6 +229,11 @@ extension RelayExtensionController {
                    let mode = NotificationPreviewMode(rawValue: raw) {
                     policy.notificationPreviewMode = mode
                 }
+            case "relay.notifications.reply_send_key":
+                if let raw = stringValue(value)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                   let sendKey = NotificationReplySendKey(rawValue: raw) {
+                    policy.notificationReplySendKey = sendKey
+                }
             case "relay.clipboard.send":
                 if let b = boolValue(value) { policy.clipboardSendEnabled = b }
             case "relay.clipboard.receive":

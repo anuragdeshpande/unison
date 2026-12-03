@@ -69,6 +69,7 @@ class NotificationForwarder(
         synchronized(lock) {
             val app = remember(notification, icon?.hash.orEmpty())
             if (!connected || !settings.forwarding || app.muted) return
+            val senderIcon = notification.senderIcon
             val body = NotificationPostedBody(
                 key = notification.key,
                 packageName = notification.packageName,
@@ -80,10 +81,12 @@ class NotificationForwarder(
                 canReply = notification.canReply,
                 iconHash = app.iconHash,
                 isUpdate = notification.key in forwarded,
+                senderIconHash = senderIcon?.hash,
             )
             val previous = forwarded[notification.key]
             if (previous != null && previous.sameContent(body)) return
             if (icon != null) sendIcon(icon)
+            if (senderIcon != null) sendIcon(senderIcon)
             if (send(Message.NotificationPosted(body))) forwarded[notification.key] = body
         }
     }

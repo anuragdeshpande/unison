@@ -1,9 +1,11 @@
 package dev.macdroid.app.platform.notifications
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -110,16 +112,16 @@ class NotificationBridge(
                 is NotificationCommand.Dismiss -> service.cancelNotification(command.key)
                 is NotificationCommand.Action -> {
                     val action = sbn.notification.actions?.getOrNull(command.actionIndex) ?: return NotificationErrorReason.Gone
-                    action.actionIntent.send()
+                    sendPendingIntent(action.actionIntent, service, null)
                 }
                 is NotificationCommand.Reply -> {
                     val action = NotificationReader.replyAction(sbn.notification) ?: return NotificationErrorReason.Failed
-                    val inputs = action.remoteInputs
-                    val freeForm = inputs.first { it.allowFreeFormInput }
+                    val inputs = action.remoteInputs ?: return NotificationErrorReason.Failed
+                    val freeForm = inputs.firstOrNull { it.allowFreeFormInput } ?: inputs.firstOrNull() ?: return NotificationErrorReason.Failed
                     val results = Bundle().apply { putCharSequence(freeForm.resultKey, command.text) }
                     val fillIn = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                     RemoteInput.addResultsToIntent(inputs, fillIn, results)
-                    action.actionIntent.send(service, 0, fillIn)
+                    sendPendingIntent(action.actionIntent, service, fillIn)
                 }
             }
             null
@@ -130,6 +132,21 @@ class NotificationBridge(
         } catch (e: RuntimeException) {
             // Never let an unexpected error kill the app's process (calls minor 5).
             NotificationErrorReason.Failed
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sendPendingIntent(pendingIntent: PendingIntent, context: Context, fillIn: Intent?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+            pendingIntent.send(context, 0, fillIn, null, null, null, options.toBundle())
+        } else if (fillIn != null) {
+            pendingIntent.send(context, 0, fillIn)
+        } else {
+            pendingIntent.send()
         }
     }
 }

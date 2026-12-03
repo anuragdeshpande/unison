@@ -171,6 +171,7 @@ data class NotificationPostedBody(
     val canReply: Boolean,
     val iconHash: String,
     val isUpdate: Boolean,
+    val senderIconHash: String? = null,
 )
 
 /** Body of `notification.removed` and `notification.dismiss`. */
@@ -281,7 +282,14 @@ data class NotificationErrorBody(val key: String, val reason: NotificationErrorR
 // Calls (Plan 10)
 
 @Serializable enum class CallPhase { @SerialName("ringing") Ringing, @SerialName("active") Active, @SerialName("ended") Ended }
-@Serializable data class CallStateBody(val callId: String, val state: CallPhase, val name: String? = null, val number: String? = null)
+@Serializable data class CallStateBody(
+    val callId: String,
+    val state: CallPhase,
+    val name: String? = null,
+    val number: String? = null,
+    val avatarHash: String? = null,
+)
+@Serializable data class CallAvatarBody(val hash: String, val png: String)
 @Serializable enum class CallActionKind { @SerialName("answer") Answer, @SerialName("decline") Decline, @SerialName("hangUp") HangUp }
 @Serializable data class CallActionBody(val callId: String, val action: CallActionKind)
 @Serializable data class CallDialBody(val number: String)
@@ -443,6 +451,7 @@ sealed interface Message {
     data class InputText(val body: InputTextBody) : Message
     data class InputNotice(val body: InputNoticeBody) : Message
     data class CallState(val body: CallStateBody) : Message
+    data class CallAvatar(val body: CallAvatarBody) : Message
     data class CallAction(val body: CallActionBody) : Message
     data class CallDial(val body: CallDialBody) : Message
     data class CallError(val body: CallErrorBody) : Message

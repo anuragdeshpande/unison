@@ -174,4 +174,24 @@ class CallTrackerTest {
         assertNull(CallLabels.legacyType(ongoing = false, labels = listOf("Call back", "Message")))
         assertNull(CallLabels.legacyType(ongoing = false, labels = emptyList()))
     }
+
+    @Test fun callerAvatarIsSentOnceBeforeCallState() {
+        tracker.connected()
+        val avatar = CallAvatarData(hash = "0123456789abcdef", png = "aW1hZ2U=")
+        tracker.posted(CallNotification("k1", CallType.Incoming, "Mom", "+15551234567", setOf(CallActionKind.Answer), avatar))
+        assertEquals(
+            listOf(
+                Message.CallAvatar(dev.macdroid.core.protocol.CallAvatarBody("0123456789abcdef", "aW1hZ2U=")),
+                Message.CallState(CallStateBody("k1", CallPhase.Ringing, "Mom", "+15551234567", "0123456789abcdef")),
+            ),
+            sent,
+        )
+        sent.clear()
+        // Phase transition with the same avatar hash must not resend call.avatar
+        tracker.posted(CallNotification("k1", CallType.Ongoing, "Mom", "+15551234567", setOf(CallActionKind.HangUp), avatar))
+        assertEquals(
+            listOf(Message.CallState(CallStateBody("k1", CallPhase.Active, "Mom", "+15551234567", "0123456789abcdef"))),
+            sent,
+        )
+    }
 }

@@ -7,12 +7,14 @@ public struct CallInfo: Equatable, Sendable {
     public var number: String?
     public var phase: CallPhase
     public var since: Date?
-    public init(callId: String, name: String?, number: String?, phase: CallPhase, since: Date?) {
+    public var avatarHash: String?
+    public init(callId: String, name: String?, number: String?, phase: CallPhase, since: Date?, avatarHash: String? = nil) {
         self.callId = callId
         self.name = name
         self.number = number
         self.phase = phase
         self.since = since
+        self.avatarHash = avatarHash
     }
 }
 
@@ -57,18 +59,30 @@ public actor CallCenter {
     public private(set) var state = CallsState.empty
 
     private let broadcast = Broadcast<CallsState>(replayLatest: true, initial: .empty)
+    private let avatars: IconCache?
     private let now: @Sendable () -> Date
     private let send: @Sendable (Message) async throws -> Void
     /// The last action asked for each call, to word an error.
     private var asked: [String: CallActionKind] = [:]
     private var tasks: [Task<Void, Never>] = []
 
-    public init(now: @escaping @Sendable () -> Date = { Date() }, send: @escaping @Sendable (Message) async throws -> Void, showIncoming: Bool = true) {
+    public init(
+        avatars: IconCache? = nil,
+        now: @escaping @Sendable () -> Date = { Date() },
+        send: @escaping @Sendable (Message) async throws -> Void,
+        showIncoming: Bool = true
+    ) {
+        self.avatars = avatars
         self.now = now
         self.send = send
         var initial = CallsState()
         initial.showIncoming = showIncoming
         state = initial
+    }
+
+    public func avatarURL(forHash hash: String) -> URL? {
+        guard IconCache.isValid(hash: hash) else { return nil }
+        return avatars?.url(for: hash)
     }
 
     public func attach(to hub: ConnectionHub) async {
@@ -101,6 +115,8 @@ public actor CallCenter {
 
     func handle(_ message: Message) {
         switch message {
+        case .callAvatar(let body):
+            avatars?.save(hash: body.hash, pngBase64: body.png)
         case .callState(let body):
             update { s in
                 let index = s.calls.firstIndex { $0.callId == body.callId }
@@ -110,7 +126,15 @@ public actor CallCenter {
                 case .ringing, .active:
                     let previous = index.map { s.calls[$0] }
                     let since = body.state == .active ? (previous?.since ?? now()) : nil
-                    let info = CallInfo(callId: body.callId, name: body.name, number: body.number, phase: body.state, since: since)
+                    let resolvedAvatar = body.avatarHash ?? previous?.avatarHash
+                    let info = CallInfo(
+                        callId: body.callId,
+                        name: body.name,
+                        number: body.number,
+                        phase: body.state,
+                        since: since,
+                        avatarHash: resolvedAvatar
+                    )
                     if let index { s.calls[index] = info } else { s.calls.append(info) }
                 }
             }

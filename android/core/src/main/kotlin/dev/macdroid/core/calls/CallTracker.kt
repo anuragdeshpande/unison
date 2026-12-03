@@ -1,6 +1,7 @@
 package dev.macdroid.core.calls
 
 import dev.macdroid.core.protocol.CallActionKind
+import dev.macdroid.core.protocol.CallAvatarBody
 import dev.macdroid.core.protocol.CallErrorBody
 import dev.macdroid.core.protocol.CallErrorReason
 import dev.macdroid.core.protocol.CallPhase
@@ -10,8 +11,18 @@ import java.net.URLDecoder
 
 enum class CallType { Incoming, Ongoing, Screening }
 
+/** Encoded caller photo sent via `call.avatar` and referenced by [hash] in `call.state`. */
+data class CallAvatarData(val hash: String, val png: String)
+
 /** A call notification, read out of Android's notification by the app (Plan 10 spec §2.1). [key] is the notification key. */
-data class CallNotification(val key: String, val type: CallType, val name: String?, val number: String?, val actions: Set<CallActionKind>)
+data class CallNotification(
+    val key: String,
+    val type: CallType,
+    val name: String?,
+    val number: String?,
+    val actions: Set<CallActionKind>,
+    val avatar: CallAvatarData? = null,
+)
 
 /** What the app must do for a Mac request. */
 sealed interface CallCommand {
@@ -26,17 +37,20 @@ sealed interface CallCommand {
 class CallTracker(private val send: (Message) -> Boolean) {
     private val calls = LinkedHashMap<String, CallNotification>()
     private val lastSent = HashMap<String, CallStateBody>()
+    private val avatarsSent = HashSet<String>()
     private var macReady = false
 
     @Synchronized fun connected() {
         macReady = true
         lastSent.clear()
+        avatarsSent.clear()
         calls.values.forEach(::sendState)
     }
 
     @Synchronized fun disconnected() {
         macReady = false
         lastSent.clear()
+        avatarsSent.clear()
     }
 
     @Synchronized fun posted(call: CallNotification) {
@@ -86,7 +100,13 @@ class CallTracker(private val send: (Message) -> Boolean) {
 
     private fun sendState(call: CallNotification) {
         val phase = if (call.type == CallType.Ongoing) CallPhase.Active else CallPhase.Ringing
-        val body = CallStateBody(call.key, phase, call.name, call.number)
+        val avatar = call.avatar
+        if (avatar != null && avatar.hash !in avatarsSent) {
+            if (send(Message.CallAvatar(CallAvatarBody(avatar.hash, avatar.png)))) {
+                avatarsSent.add(avatar.hash)
+            }
+        }
+        val body = CallStateBody(call.key, phase, call.name, call.number, avatar?.hash)
         if (lastSent[call.key] == body) return
         if (send(Message.CallState(body))) lastSent[call.key] = body
     }
